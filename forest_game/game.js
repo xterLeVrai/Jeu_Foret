@@ -52,10 +52,10 @@ const player = {
     stepTimer: 0
 };
 
-// Central clearing (background.png placed harmoniously in the upper-center)
+// Central clearing (background.png placed centrally so coop is well protected from all map edges)
 const clearing = {
     x: 400,
-    y: 40,
+    y: 220,
     width: 800,
     height: 600
 };
@@ -75,9 +75,9 @@ const coop = {
     height: 155
 };
 
-// River & Bridges (horizontal river in the southern half of the map)
+// River & Bridges (horizontal river in the southern band below the clearing)
 const river = {
-    y: 780,
+    y: 940,
     height: 70
 };
 
@@ -189,10 +189,10 @@ function isNearExtendedPath(x, y, w, h) {
     // Keep clear of the south and east paths extending out of background.png
     const cx = x + w / 2;
     const cy = y + h / 2;
-    // South path corridor (x ~ 470..625, y ~ 590..1150)
-    if (cx > 450 && cx < 630 && cy > 580 && cy < 1140) return true;
-    // East path corridor (x ~ 1110..1360, y ~ 360..1140)
-    if (cx > 1110 && cx < 1360 && cy > 350 && cy < 1140) return true;
+    // South path corridor (from clearing south exit down to west bridge & southern woods)
+    if (cx > 450 && cx < 630 && cy > clearing.y + clearing.height - 60 && cy < 1160) return true;
+    // East path corridor (from clearing east exit down to east bridge & south-east woods)
+    if (cx > 1110 && cx < 1360 && cy > clearing.y + 310 && cy < 1160) return true;
     return false;
 }
 
@@ -227,15 +227,19 @@ function generateObstacles() {
     obstacles = [];
 
     // 1. Place border pine trees around clearing edges to hide rectangular seams seamlessly
+    const cx = clearing.x;
+    const cy = clearing.y;
+    const cw = clearing.width;
+    const ch = clearing.height;
     const edgeTrees = [
         // Left edge of clearing
-        [365, 45], [355, 135], [362, 235], [358, 340], [364, 445], [368, 540],
-        // Right edge of clearing (skip east path y ~ 340..470)
-        [1168, 45], [1174, 145], [1166, 240], [1172, 485], [1165, 565],
+        [cx - 35, cy + 5], [cx - 45, cy + 95], [cx - 38, cy + 195], [cx - 42, cy + 300], [cx - 36, cy + 405], [cx - 32, cy + 500],
+        // Right edge of clearing (skip east path cy + 300..430)
+        [cx + cw - 32, cy + 5], [cx + cw - 26, cy + 105], [cx + cw - 34, cy + 200], [cx + cw - 28, cy + 445], [cx + cw - 35, cy + 525],
         // Top edge of clearing
-        [440, 12], [535, 8], [635, 14], [740, 10], [860, 12], [965, 8], [1070, 14],
-        // Bottom edge of clearing (skip south path x ~ 485..620)
-        [415, 595], [645, 600], [745, 595], [855, 602], [965, 595], [1075, 598]
+        [cx + 40, cy - 28], [cx + 135, cy - 32], [cx + 235, cy - 26], [cx + 340, cy - 30], [cx + 460, cy - 28], [cx + 565, cy - 32], [cx + 670, cy - 26],
+        // Bottom edge of clearing (skip south path cx + 85..220)
+        [cx + 15, cy + ch - 45], [cx + 245, cy + ch - 40], [cx + 345, cy + ch - 45], [cx + 455, cy + ch - 38], [cx + 565, cy + ch - 45], [cx + 675, cy + ch - 42]
     ];
     edgeTrees.forEach(([tx, ty]) => {
         addObstacleIfClear('tree', tx + (Math.random() - 0.5) * 14, ty + (Math.random() - 0.5) * 12, true);
@@ -590,14 +594,14 @@ function drawWorldTerrain() {
     ctx.beginPath();
     // South exit from background.png -> West Bridge -> South forest
     ctx.moveTo(clearing.x + 158, clearing.y + clearing.height - 25);
-    ctx.quadraticCurveTo(555, 690, bridges[0].x + bridges[0].width / 2, river.y);
+    ctx.quadraticCurveTo(555, clearing.y + clearing.height + 65, bridges[0].x + bridges[0].width / 2, river.y);
     ctx.moveTo(bridges[0].x + bridges[0].width / 2, river.y + river.height);
-    ctx.quadraticCurveTo(530, 980, 420, 1130);
+    ctx.quadraticCurveTo(530, river.y + river.height + 70, 420, 1150);
     // East exit from background.png -> East Bridge -> South-East forest
     ctx.moveTo(clearing.x + clearing.width - 25, clearing.y + 372);
-    ctx.quadraticCurveTo(1180, 420, bridges[1].x + bridges[1].width / 2, river.y);
+    ctx.quadraticCurveTo(1235, clearing.y + 455, bridges[1].x + bridges[1].width / 2, river.y);
     ctx.moveTo(bridges[1].x + bridges[1].width / 2, river.y + river.height);
-    ctx.quadraticCurveTo(1210, 980, 1340, 1120);
+    ctx.quadraticCurveTo(1210, river.y + river.height + 70, 1340, 1150);
     ctx.stroke();
 
     // Lighter inner path highlight
