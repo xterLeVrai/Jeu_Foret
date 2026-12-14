@@ -94,6 +94,7 @@ let gameWon = false;
 let particles = [];
 let floatingTexts = [];
 let footprints = [];
+let dustParticles = [];
 let weatherParticles = [];
 let obstacles = [];
 let foxes = [];
@@ -313,31 +314,24 @@ function drawPineTier(cx, topY, halfW, tierH, sway) {
     ctx.fill();
 }
 
-function drawObstacles() {
-    const time = Date.now() / 1000;
-    obstacles.forEach(obs => {
-        if (obs.x + obs.w < camera.x - 50 || obs.x > camera.x + SCREEN_WIDTH + 50 ||
-            obs.y + obs.h < camera.y - 50 || obs.y > camera.y + SCREEN_HEIGHT + 50) {
-            return;
-        }
+function drawSingleObstacle(obs, time) {
+    ctx.save();
+    if (obs.type === 'tree') {
+        const cx = obs.x + obs.w / 2;
+        const baseY = obs.y + obs.h;
 
-        ctx.save();
-        if (obs.type === 'tree') {
-            const cx = obs.x + obs.w / 2;
-            const baseY = obs.y + obs.h;
+        // Ground shadow
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(cx, baseY - 5, 26, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
 
-            // Ground shadow
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-            ctx.beginPath();
-            ctx.ellipse(cx, baseY - 5, 26, 10, 0, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Trunk with dark outline & bark shading
-            ctx.fillStyle = '#2c1810';
-            ctx.fillRect(cx - 8, baseY - 26, 16, 22);
-            ctx.fillStyle = '#6b4226';
-            ctx.fillRect(cx - 6, baseY - 25, 8, 19);
-            ctx.fillStyle = '#4e2e19';
+        // Trunk with dark outline & bark shading
+        ctx.fillStyle = '#2c1810';
+        ctx.fillRect(cx - 8, baseY - 26, 16, 22);
+        ctx.fillStyle = '#6b4226';
+        ctx.fillRect(cx - 6, baseY - 25, 8, 19);
+        ctx.fillStyle = '#4e2e19';
             ctx.fillRect(cx + 2, baseY - 25, 4, 19);
 
             // 3 tiered pine layers matching background.png style
@@ -446,9 +440,8 @@ function drawObstacles() {
                 ctx.fillStyle = '#ffd1d1';
                 ctx.fillRect(obs.x + bx - 1, obs.y + byOff - 1.5, 1.2, 1.2);
             });
-        }
-        ctx.restore();
-    });
+    }
+    ctx.restore();
 }
 
 // --- GRAPHICS & ATMOSPHERE ---
@@ -833,6 +826,34 @@ class Footprint {
     }
 }
 
+class DustParticle {
+    constructor(x, y, isBoosted = false) {
+        this.x = x + (Math.random() - 0.5) * 10;
+        this.y = y + (Math.random() - 0.5) * 4;
+        this.dx = (Math.random() - 0.5) * 0.8;
+        this.dy = -0.35 - Math.random() * 0.45;
+        this.size = isBoosted ? 3 + Math.random() * 2.5 : 2.5 + Math.random() * 2.5;
+        this.life = isBoosted ? 24 : 20;
+        this.maxLife = this.life;
+        this.color = isBoosted ? '#fffa65' : '#d7ccc8';
+    }
+    update() {
+        this.x += this.dx;
+        this.y += this.dy;
+        this.size += 0.08;
+        this.life--;
+    }
+    draw() {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, (this.life / this.maxLife) * 0.55);
+        ctx.fillStyle = this.color;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+}
+
 // Weather particles (floating forest leaves & pollen in screen space)
 function initWeather() {
     weatherParticles = [];
@@ -1135,6 +1156,8 @@ class Animal {
         this.changeDirTimer = 0;
         this.captured = false;
         this.fleeing = false;
+        this.alertTimer = 0;
+        this.alertCooldown = 0;
     }
 
     update() {
@@ -1178,11 +1201,18 @@ class Animal {
         }
 
         // Calculate distance to player
+        if (this.alertTimer > 0) this.alertTimer--;
+        if (this.alertCooldown > 0) this.alertCooldown--;
+
         const dx = (this.x + this.width / 2) - (player.x + player.width / 2);
         const dy = (this.y + this.height / 2) - (player.y + player.height / 2);
         const dist = Math.sqrt(dx * dx + dy * dy);
 
         if (dist < 160) {
+            if (!this.fleeing && this.alertCooldown === 0) {
+                this.alertTimer = 36;
+                this.alertCooldown = 90;
+            }
             this.fleeing = true;
             const angle = Math.atan2(dy, dx);
             this.dx = Math.cos(angle) * this.speed * 2.4;
@@ -1260,6 +1290,27 @@ class Animal {
             ctx.shadowColor = '#ffd700';
         }
         safeDrawAnimatedImage(img, this.x, this.y + offsetY, size, size, flipX, rot, scaleX, scaleY);
+
+        // Micro-reaction bubble ('!') when startled by the player
+        if (!this.captured && this.alertTimer > 0) {
+            const floatY = (36 - this.alertTimer) * 0.25;
+            const bx = this.x + size / 2;
+            const by = this.y - 10 - floatY;
+            ctx.globalAlpha = Math.min(1, this.alertTimer / 10);
+            ctx.fillStyle = '#ff4757';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(bx, by, 9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 13px Outfit';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('!', bx, by + 0.5);
+        }
         ctx.restore();
     }
 }
@@ -1634,6 +1685,7 @@ function resetGame(shouldStart = true) {
     foxes = [];
     floatingTexts = [];
     footprints = [];
+    dustParticles = [];
     powerups = [];
     speedBoostTimer = 0;
     player.speed = normalSpeed;
@@ -1845,6 +1897,13 @@ function update() {
     if (player.isMoving) {
         player.walkTimer += 0.25;
         player.stepTimer++;
+        if (player.stepTimer % (speedBoostTimer > 0 ? 2 : 5) === 0) {
+            dustParticles.push(new DustParticle(
+                player.x + player.width / 2,
+                player.y + player.height - 4,
+                speedBoostTimer > 0
+            ));
+        }
         if (player.stepTimer >= 10) {
             player.stepTimer = 0;
             const footSide = (Math.floor(player.walkTimer) % 2 === 0) ? -5 : 5;
@@ -1872,10 +1931,14 @@ function update() {
 
     updateCamera();
 
-    // Update footprints
+    // Update footprints & dust particles
     for (let i = footprints.length - 1; i >= 0; i--) {
         footprints[i].update();
         if (footprints[i].life <= 0) footprints.splice(i, 1);
+    }
+    for (let i = dustParticles.length - 1; i >= 0; i--) {
+        dustParticles[i].update();
+        if (dustParticles[i].life <= 0) dustParticles.splice(i, 1);
     }
 
     // Powerups collision
@@ -2090,53 +2153,93 @@ function draw() {
     drawCloudShadows();
     drawFoliage();
 
-    // Footprints on ground
+    // Footprints & running dust on ground
     footprints.forEach(fp => fp.draw());
+    dustParticles.forEach(dp => dp.draw());
 
-    // Coop glow & Chimney smoke (over background.png clearing)
+    // Coop glow, captured animals inside coop & Chimney smoke (over background.png clearing)
     drawCoopGlow();
+    animals.forEach(animal => {
+        if (animal.captured) animal.draw();
+    });
     updateAndDrawSmoke();
 
-    // Obstacles (trees, rocks, bushes)
-    drawObstacles();
+    // 2.5D Depth Sorting (Y-Sorting): obstacles, animals, foxes, powerups, dog & player
+    const time = Date.now() / 1000;
+    const renderables = [];
 
-    // Animals
+    obstacles.forEach(obs => {
+        if (obs.x + obs.w < camera.x - 50 || obs.x > camera.x + SCREEN_WIDTH + 50 ||
+            obs.y + obs.h < camera.y - 50 || obs.y > camera.y + SCREEN_HEIGHT + 50) {
+            return;
+        }
+        renderables.push({
+            sortY: obs.y + obs.h - 4,
+            drawFn: () => drawSingleObstacle(obs, time)
+        });
+    });
+
     animals.forEach(animal => {
-        if (!animal.captured) drawShadow(animal.x, animal.y, animal.width || 40, animal.height || 40, 0.2);
+        if (animal.captured) return;
+        renderables.push({
+            sortY: animal.y + 44,
+            drawFn: () => {
+                drawShadow(animal.x, animal.y, animal.width || 40, animal.height || 40, 0.2);
+                animal.draw();
+            }
+        });
     });
-    animals.forEach(animal => animal.draw());
 
-    // Foxes
     foxes.forEach(fox => {
-        drawShadow(fox.x, fox.y, fox.width, fox.height, 0.2);
+        renderables.push({
+            sortY: fox.y + fox.height,
+            drawFn: () => {
+                drawShadow(fox.x, fox.y, fox.width, fox.height, 0.2);
+                fox.draw();
+            }
+        });
     });
-    foxes.forEach(fox => fox.draw());
 
-    // Powerups
-    powerups.forEach(p => p.draw());
+    powerups.forEach(p => {
+        renderables.push({
+            sortY: p.y + p.height,
+            drawFn: () => p.draw()
+        });
+    });
 
-    // Dog
-    if (dog) drawShadow(dog.x, dog.y, dog.width, dog.height, 0.2);
-    if (dog) dog.draw();
+    if (dog) {
+        renderables.push({
+            sortY: dog.y + dog.height,
+            drawFn: () => {
+                drawShadow(dog.x, dog.y, dog.width, dog.height, 0.2);
+                dog.draw();
+            }
+        });
+    }
 
-    // Player with animated walk / idle breathing
-    const t = Date.now() / 1000;
-    const playerBob = player.isMoving ? Math.abs(Math.sin(player.walkTimer)) * -5 : Math.sin(t * 2.5) * 1.2;
+    const playerBob = player.isMoving ? Math.abs(Math.sin(player.walkTimer)) * -5 : Math.sin(time * 2.5) * 1.2;
     const playerRot = player.isMoving ? Math.sin(player.walkTimer) * 0.09 : 0;
-    const playerScaleY = player.isMoving ? 1 + Math.sin(player.walkTimer * 2) * 0.05 : 1 + Math.sin(t * 2.5) * 0.02;
+    const playerScaleY = player.isMoving ? 1 + Math.sin(player.walkTimer * 2) * 0.05 : 1 + Math.sin(time * 2.5) * 0.02;
     const playerScaleX = 2 - playerScaleY;
 
-    drawShadow(player.x, player.y + (player.isMoving ? 0 : playerBob * 0.3), player.width, player.height, 0.3);
+    renderables.push({
+        sortY: player.y + player.height,
+        drawFn: () => {
+            drawShadow(player.x, player.y + (player.isMoving ? 0 : playerBob * 0.3), player.width, player.height, 0.3);
+            if (speedBoostTimer > 0) {
+                ctx.save();
+                ctx.shadowBlur = 16;
+                ctx.shadowColor = 'yellow';
+                safeDrawAnimatedImage(girlImg, player.x, player.y + playerBob, player.width, player.height, player.facingLeft, playerRot, playerScaleX, playerScaleY);
+                ctx.restore();
+            } else {
+                safeDrawAnimatedImage(girlImg, player.x, player.y + playerBob, player.width, player.height, player.facingLeft, playerRot, playerScaleX, playerScaleY);
+            }
+        }
+    });
 
-    if (speedBoostTimer > 0) {
-        ctx.save();
-        ctx.shadowBlur = 16;
-        ctx.shadowColor = 'yellow';
-        safeDrawAnimatedImage(girlImg, player.x, player.y + playerBob, player.width, player.height, player.facingLeft, playerRot, playerScaleX, playerScaleY);
-        ctx.restore();
-    } else {
-        safeDrawAnimatedImage(girlImg, player.x, player.y + playerBob, player.width, player.height, player.facingLeft, playerRot, playerScaleX, playerScaleY);
-    }
+    renderables.sort((a, b) => a.sortY - b.sortY);
+    renderables.forEach(item => item.drawFn());
 
     drawBorder();
 
