@@ -184,121 +184,268 @@ function collidesWithEnvironment(x, y, w, h, ignoreRiver = false) {
     return false;
 }
 
+function isNearExtendedPath(x, y, w, h) {
+    // Keep clear of the south and east paths extending out of background.png
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    // South path corridor (x ~ 470..625, y ~ 590..1150)
+    if (cx > 450 && cx < 630 && cy > 580 && cy < 1140) return true;
+    // East path corridor (x ~ 1110..1360, y ~ 360..1140)
+    if (cx > 1110 && cx < 1360 && cy > 350 && cy < 1140) return true;
+    return false;
+}
+
+function addObstacleIfClear(type, x, y, allowClearingEdge = false) {
+    let w = 68, h = 86, hx = x + 18, hy = y + 54, hw = 32, hh = 26;
+    if (type === 'rock') {
+        w = 50; h = 40;
+        hx = x + 6; hy = y + 12; hw = 38; hh = 22;
+    } else if (type === 'bush') {
+        w = 48; h = 42;
+        hx = x + 6; hy = y + 14; hw = 36; hh = 22;
+    }
+
+    if (x < 24 || y < 20 || x + w > WORLD_WIDTH - 24 || y + h > WORLD_HEIGHT - 24) return false;
+    if (!allowClearingEdge && rectsOverlap(x, y, w, h, clearing.x + 16, clearing.y + 16, clearing.width - 32, clearing.height - 32, 16)) return false;
+    if (rectsOverlap(x, y, w, h, house.x, house.y, house.width, house.height, 45)) return false;
+    if (rectsOverlap(x, y, w, h, coop.x, coop.y, coop.width, coop.height, 45)) return false;
+    if (rectsOverlap(x, y, w, h, 0, river.y, WORLD_WIDTH, river.height, 26)) return false;
+    if (bridges.some(b => rectsOverlap(x, y, w, h, b.x - 24, b.y - 60, b.width + 48, b.height + 120))) return false;
+    if (isNearExtendedPath(x, y, w, h)) return false;
+    if (obstacles.some(o => rectsOverlap(x, y, w, h, o.x, o.y, o.w, o.h, allowClearingEdge ? 10 : 24))) return false;
+
+    obstacles.push({
+        type, x, y, w, h, hx, hy, hw, hh,
+        swayOffset: Math.random() * Math.PI * 2,
+        hasMushrooms: Math.random() < 0.35
+    });
+    return true;
+}
+
 function generateObstacles() {
     obstacles = [];
+
+    // 1. Place border pine trees around clearing edges to hide rectangular seams seamlessly
+    const edgeTrees = [
+        // Left edge of clearing
+        [365, 45], [355, 135], [362, 235], [358, 340], [364, 445], [368, 540],
+        // Right edge of clearing (skip east path y ~ 340..470)
+        [1168, 45], [1174, 145], [1166, 240], [1172, 485], [1165, 565],
+        // Top edge of clearing
+        [440, 12], [535, 8], [635, 14], [740, 10], [860, 12], [965, 8], [1070, 14],
+        // Bottom edge of clearing (skip south path x ~ 485..620)
+        [415, 595], [645, 600], [745, 595], [855, 602], [965, 595], [1075, 598]
+    ];
+    edgeTrees.forEach(([tx, ty]) => {
+        addObstacleIfClear('tree', tx + (Math.random() - 0.5) * 14, ty + (Math.random() - 0.5) * 12, true);
+    });
+
+    // 2. Scatter forest trees, mossy rocks & bushes across the outer world
     const types = ['tree', 'tree', 'rock', 'bush'];
     let attempts = 0;
-
-    while (obstacles.length < 36 && attempts < 450) {
+    while (obstacles.length < 62 && attempts < 550) {
         attempts++;
         const type = types[Math.floor(Math.random() * types.length)];
-        const x = 50 + Math.random() * (WORLD_WIDTH - 150);
-        const y = 50 + Math.random() * (WORLD_HEIGHT - 150);
-
-        let w = 64, h = 80, hx = x + 16, hy = y + 48, hw = 32, hh = 26;
-        if (type === 'rock') {
-            w = 48; h = 38;
-            hx = x + 6; hy = y + 12; hw = 36; hh = 22;
-        } else if (type === 'bush') {
-            w = 46; h = 40;
-            hx = x + 6; hy = y + 14; hw = 34; hh = 22;
-        }
-
-        // Keep clear of the central clearing (background.png already has its own trees/rocks), river, and bridges
-        if (rectsOverlap(x, y, w, h, clearing.x + 20, clearing.y + 20, clearing.width - 40, clearing.height - 40, 15)) continue;
-        if (rectsOverlap(x, y, w, h, 0, river.y, WORLD_WIDTH, river.height, 30)) continue;
-        if (bridges.some(b => rectsOverlap(x, y, w, h, b.x - 20, b.y - 60, b.width + 40, b.height + 120))) continue;
-        if (obstacles.some(o => rectsOverlap(x, y, w, h, o.x, o.y, o.w, o.h, 24))) continue;
-
-        obstacles.push({ type, x, y, w, h, hx, hy, hw, hh, swayOffset: Math.random() * Math.PI * 2 });
+        const x = 40 + Math.random() * (WORLD_WIDTH - 140);
+        const y = 40 + Math.random() * (WORLD_HEIGHT - 140);
+        addObstacleIfClear(type, x, y, false);
     }
+
+    // Sort once by base Y for clean depth overlap between trees
+    obstacles.sort((a, b) => (a.y + a.h) - (b.y + b.h));
+}
+
+function drawMushroomCluster(mx, my) {
+    // 2 small red-capped mushrooms with white spots matching background.png
+    const caps = [
+        { dx: 0, dy: 0, r: 4.5 },
+        { dx: 7, dy: 2, r: 3.5 }
+    ];
+    caps.forEach(c => {
+        ctx.fillStyle = '#f5e6c8';
+        ctx.fillRect(mx + c.dx - 1.5, my + c.dy, 3, 4);
+        ctx.fillStyle = '#c0392b';
+        ctx.beginPath();
+        ctx.arc(mx + c.dx, my + c.dy, c.r, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(mx + c.dx - 1.5, my + c.dy - c.r * 0.65, 1.5, 1.5);
+        ctx.fillRect(mx + c.dx + 0.8, my + c.dy - c.r * 0.45, 1.2, 1.2);
+    });
+}
+
+function drawPineTier(cx, topY, halfW, tierH, sway) {
+    // Dark pixel-art outline
+    ctx.fillStyle = '#0c2214';
+    ctx.beginPath();
+    ctx.moveTo(cx + sway, topY - 2);
+    ctx.lineTo(cx - halfW - 2, topY + tierH + 2);
+    ctx.lineTo(cx + halfW + 2, topY + tierH + 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Deep pine green base
+    ctx.fillStyle = '#144a26';
+    ctx.beginPath();
+    ctx.moveTo(cx + sway, topY);
+    ctx.lineTo(cx - halfW, topY + tierH);
+    ctx.lineTo(cx + halfW, topY + tierH);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mid green lit left/center side
+    ctx.fillStyle = '#216b35';
+    ctx.beginPath();
+    ctx.moveTo(cx + sway, topY + 2);
+    ctx.lineTo(cx - halfW + 3, topY + tierH - 1);
+    ctx.lineTo(cx + halfW * 0.35, topY + tierH - 1);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bright foliage highlight
+    ctx.fillStyle = '#328e48';
+    ctx.beginPath();
+    ctx.moveTo(cx + sway, topY + 3);
+    ctx.lineTo(cx - halfW * 0.45, topY + tierH * 0.65);
+    ctx.lineTo(cx + halfW * 0.1, topY + tierH * 0.65);
+    ctx.closePath();
+    ctx.fill();
 }
 
 function drawObstacles() {
     const time = Date.now() / 1000;
     obstacles.forEach(obs => {
-        // Cull off-screen obstacles
-        if (obs.x + obs.w < camera.x - 40 || obs.x > camera.x + SCREEN_WIDTH + 40 ||
-            obs.y + obs.h < camera.y - 40 || obs.y > camera.y + SCREEN_HEIGHT + 40) {
+        if (obs.x + obs.w < camera.x - 50 || obs.x > camera.x + SCREEN_WIDTH + 50 ||
+            obs.y + obs.h < camera.y - 50 || obs.y > camera.y + SCREEN_HEIGHT + 50) {
             return;
         }
 
         ctx.save();
         if (obs.type === 'tree') {
-            // Shadow
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+            const cx = obs.x + obs.w / 2;
+            const baseY = obs.y + obs.h;
+
+            // Ground shadow
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
             ctx.beginPath();
-            ctx.ellipse(obs.x + obs.w / 2, obs.y + obs.h - 6, 26, 10, 0, 0, Math.PI * 2);
+            ctx.ellipse(cx, baseY - 5, 26, 10, 0, 0, Math.PI * 2);
             ctx.fill();
 
-            // Trunk
-            ctx.fillStyle = '#5d4037';
-            ctx.fillRect(obs.x + obs.w / 2 - 7, obs.y + obs.h - 30, 14, 24);
-            ctx.fillStyle = '#4e342e';
-            ctx.fillRect(obs.x + obs.w / 2, obs.y + obs.h - 30, 7, 24);
+            // Trunk with dark outline & bark shading
+            ctx.fillStyle = '#2c1810';
+            ctx.fillRect(cx - 8, baseY - 26, 16, 22);
+            ctx.fillStyle = '#6b4226';
+            ctx.fillRect(cx - 6, baseY - 25, 8, 19);
+            ctx.fillStyle = '#4e2e19';
+            ctx.fillRect(cx + 2, baseY - 25, 4, 19);
 
-            // Foliage layers with gentle wind sway
-            const sway = Math.sin(time * 1.4 + obs.swayOffset) * 2.5;
-            ctx.fillStyle = '#1e5631';
-            ctx.beginPath();
-            ctx.arc(obs.x + obs.w / 2 + sway * 0.5, obs.y + 38, 26, 0, Math.PI * 2);
-            ctx.fill();
+            // 3 tiered pine layers matching background.png style
+            const sway = Math.sin(time * 1.4 + obs.swayOffset) * 2.2;
+            drawPineTier(cx, obs.y + 34, 28, 30, sway * 0.4);
+            drawPineTier(cx, obs.y + 18, 22, 26, sway * 0.7);
+            drawPineTier(cx, obs.y + 3, 15, 22, sway);
 
-            ctx.fillStyle = '#2e7d32';
-            ctx.beginPath();
-            ctx.arc(obs.x + obs.w / 2 - 10 + sway * 0.7, obs.y + 28, 18, 0, Math.PI * 2);
-            ctx.arc(obs.x + obs.w / 2 + 12 + sway * 0.7, obs.y + 30, 17, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.fillStyle = '#43a047';
-            ctx.beginPath();
-            ctx.arc(obs.x + obs.w / 2 + sway, obs.y + 20, 16, 0, Math.PI * 2);
-            ctx.fill();
+            if (obs.hasMushrooms) {
+                drawMushroomCluster(cx + 12, baseY - 7);
+            }
         } else if (obs.type === 'rock') {
+            const cx = obs.x + obs.w / 2;
+            const by = obs.y + obs.h;
+
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+            ctx.beginPath();
+            ctx.ellipse(cx, by - 3, 23, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Dark outline
+            ctx.fillStyle = '#1b2327';
+            ctx.beginPath();
+            ctx.moveTo(obs.x + 4, by - 5);
+            ctx.lineTo(obs.x + 9, obs.y + 9);
+            ctx.lineTo(obs.x + 25, obs.y + 3);
+            ctx.lineTo(obs.x + obs.w - 5, obs.y + 12);
+            ctx.lineTo(obs.x + obs.w - 3, by - 5);
+            ctx.closePath();
+            ctx.fill();
+
+            // Rock body
+            ctx.fillStyle = '#5f6c72';
+            ctx.beginPath();
+            ctx.moveTo(obs.x + 7, by - 7);
+            ctx.lineTo(obs.x + 11, obs.y + 11);
+            ctx.lineTo(obs.x + 25, obs.y + 5);
+            ctx.lineTo(obs.x + obs.w - 7, obs.y + 14);
+            ctx.lineTo(obs.x + obs.w - 5, by - 7);
+            ctx.closePath();
+            ctx.fill();
+
+            // Lit stone facet
+            ctx.fillStyle = '#8a99a0';
+            ctx.beginPath();
+            ctx.moveTo(obs.x + 11, obs.y + 12);
+            ctx.lineTo(obs.x + 25, obs.y + 6);
+            ctx.lineTo(obs.x + obs.w - 13, obs.y + 14);
+            ctx.lineTo(obs.x + 22, obs.y + 22);
+            ctx.closePath();
+            ctx.fill();
+
+            // Moss cap matching background.png rocks
+            ctx.fillStyle = '#3b8c38';
+            ctx.beginPath();
+            ctx.ellipse(obs.x + 24, obs.y + 9, 11, 4.5, -0.1, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#66b850';
+            ctx.beginPath();
+            ctx.ellipse(obs.x + 22, obs.y + 8, 7, 2.5, -0.1, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (obs.hasMushrooms) {
+                drawMushroomCluster(obs.x + obs.w - 10, by - 6);
+            }
+        } else {
+            // Pixel-art style berry bush
+            const cx = obs.x + obs.w / 2;
+            const by = obs.y + obs.h;
+
             ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
             ctx.beginPath();
-            ctx.ellipse(obs.x + obs.w / 2, obs.y + obs.h - 3, 22, 8, 0, 0, Math.PI * 2);
+            ctx.ellipse(cx, by - 4, 21, 7, 0, 0, Math.PI * 2);
             ctx.fill();
 
-            ctx.fillStyle = '#636e72';
+            // Dark outline
+            ctx.fillStyle = '#0f2d19';
             ctx.beginPath();
-            ctx.moveTo(obs.x + 6, obs.y + obs.h - 6);
-            ctx.lineTo(obs.x + 10, obs.y + 10);
-            ctx.lineTo(obs.x + 26, obs.y + 4);
-            ctx.lineTo(obs.x + obs.w - 6, obs.y + 14);
-            ctx.lineTo(obs.x + obs.w - 4, obs.y + obs.h - 6);
-            ctx.closePath();
+            ctx.arc(obs.x + 15, obs.y + 23, 14, 0, Math.PI * 2);
+            ctx.arc(obs.x + 33, obs.y + 23, 14, 0, Math.PI * 2);
+            ctx.arc(obs.x + 24, obs.y + 14, 15, 0, Math.PI * 2);
             ctx.fill();
 
-            ctx.fillStyle = '#95a5a6';
+            // Mid green
+            ctx.fillStyle = '#257038';
             ctx.beginPath();
-            ctx.moveTo(obs.x + 12, obs.y + 12);
-            ctx.lineTo(obs.x + 26, obs.y + 6);
-            ctx.lineTo(obs.x + obs.w - 14, obs.y + 14);
-            ctx.lineTo(obs.x + 24, obs.y + 20);
-            ctx.closePath();
-            ctx.fill();
-        } else {
-            // Bush
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
-            ctx.beginPath();
-            ctx.ellipse(obs.x + obs.w / 2, obs.y + obs.h - 4, 20, 7, 0, 0, Math.PI * 2);
+            ctx.arc(obs.x + 15, obs.y + 22, 12, 0, Math.PI * 2);
+            ctx.arc(obs.x + 33, obs.y + 22, 12, 0, Math.PI * 2);
+            ctx.arc(obs.x + 24, obs.y + 14, 13, 0, Math.PI * 2);
             ctx.fill();
 
-            ctx.fillStyle = '#27ae60';
+            // Highlight clusters
+            ctx.fillStyle = '#3da352';
             ctx.beginPath();
-            ctx.arc(obs.x + 14, obs.y + 22, 13, 0, Math.PI * 2);
-            ctx.arc(obs.x + 32, obs.y + 22, 13, 0, Math.PI * 2);
-            ctx.arc(obs.x + 23, obs.y + 14, 14, 0, Math.PI * 2);
+            ctx.arc(obs.x + 15, obs.y + 18, 7, 0, Math.PI * 2);
+            ctx.arc(obs.x + 26, obs.y + 11, 8, 0, Math.PI * 2);
             ctx.fill();
 
-            // Little berries
-            ctx.fillStyle = '#e74c3c';
-            ctx.beginPath();
-            ctx.arc(obs.x + 16, obs.y + 18, 2.5, 0, Math.PI * 2);
-            ctx.arc(obs.x + 28, obs.y + 14, 2.5, 0, Math.PI * 2);
-            ctx.arc(obs.x + 25, obs.y + 24, 2.5, 0, Math.PI * 2);
-            ctx.fill();
+            // Red berries with shine
+            const berries = [[16, 18], [29, 14], [25, 25], [34, 21]];
+            berries.forEach(([bx, byOff]) => {
+                ctx.fillStyle = '#e74c3c';
+                ctx.beginPath();
+                ctx.arc(obs.x + bx, obs.y + byOff, 2.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#ffd1d1';
+                ctx.fillRect(obs.x + bx - 1, obs.y + byOff - 1.5, 1.2, 1.2);
+            });
         }
         ctx.restore();
     });
@@ -306,34 +453,65 @@ function drawObstacles() {
 
 // --- GRAPHICS & ATMOSPHERE ---
 
-// Dynamic Foliage across the entire world
+// Dynamic Foliage across the entire world (grass, flowers, pebbles & mushrooms)
 let foliageItems = [];
+let riverDetails = { lilies: [], reeds: [] };
+
 function generateFoliage() {
     foliageItems = [];
-    const types = ['grass', 'flower', 'pebble'];
-    for (let i = 0; i < 240; i++) {
+    const types = ['grass', 'grass', 'flower', 'pebble', 'mushroom'];
+    for (let i = 0; i < 300; i++) {
         const type = types[Math.floor(Math.random() * types.length)];
         const x = 20 + Math.random() * (WORLD_WIDTH - 40);
         const y = 20 + Math.random() * (WORLD_HEIGHT - 40);
 
         if (rectsOverlap(x, y, 10, 10, house.x, house.y, house.width, house.height, 10)) continue;
         if (rectsOverlap(x, y, 10, 10, coop.x, coop.y, coop.width, coop.height, 10)) continue;
-        if (rectsOverlap(x, y, 10, 10, 0, river.y, WORLD_WIDTH, river.height, 10)) continue;
+        if (rectsOverlap(x, y, 10, 10, 0, river.y, WORLD_WIDTH, river.height, 14)) continue;
 
         let color;
         let size = 3 + Math.random() * 5;
         if (type === 'grass') {
-            color = `hsl(${110 + Math.random() * 30}, ${60 + Math.random() * 20}%, ${30 + Math.random() * 20}%)`;
+            color = `hsl(${115 + Math.random() * 25}, ${55 + Math.random() * 20}%, ${28 + Math.random() * 18}%)`;
             size = 4 + Math.random() * 6;
         } else if (type === 'flower') {
             const flowerColors = ['#ff6b6b', '#feca57', '#ff9ff3', '#54a0ff', '#ffffff'];
             color = flowerColors[Math.floor(Math.random() * flowerColors.length)];
             size = 3 + Math.random() * 3;
+        } else if (type === 'mushroom') {
+            color = '#e74c3c';
+            size = 4;
         } else {
             color = `hsl(0, 0%, ${50 + Math.random() * 20}%)`;
             size = 2 + Math.random() * 4;
         }
         foliageItems.push({ type, x, y, size, color, sway: Math.random() * Math.PI * 2 });
+    }
+
+    // Generate deterministic water lilies & riverbank reeds
+    riverDetails.lilies = [];
+    riverDetails.reeds = [];
+    for (let lx = 60; lx < WORLD_WIDTH - 60; lx += 135) {
+        const x = lx + (Math.random() - 0.5) * 60;
+        if (bridges.some(b => x > b.x - 25 && x < b.x + b.width + 25)) continue;
+        riverDetails.lilies.push({
+            x,
+            y: river.y + 18 + Math.random() * (river.height - 36),
+            r: 8 + Math.random() * 4,
+            angle: Math.random() * Math.PI * 2,
+            hasFlower: Math.random() < 0.45,
+            phase: Math.random() * Math.PI * 2
+        });
+    }
+    for (let rx = 30; rx < WORLD_WIDTH - 30; rx += 55) {
+        if (bridges.some(b => rx > b.x - 16 && rx < b.x + b.width + 16)) continue;
+        if (Math.random() < 0.65) {
+            riverDetails.reeds.push({
+                x: rx + (Math.random() - 0.5) * 20,
+                y: Math.random() < 0.5 ? river.y - 2 : river.y + river.height + 4,
+                phase: Math.random() * Math.PI * 2
+            });
+        }
     }
 }
 
@@ -373,6 +551,8 @@ function drawFoliage() {
             ctx.beginPath();
             ctx.arc(item.x, item.y - item.size * 2, item.size * 0.4, 0, Math.PI * 2);
             ctx.fill();
+        } else if (item.type === 'mushroom') {
+            drawMushroomCluster(item.x, item.y);
         } else {
             ctx.fillStyle = item.color;
             ctx.beginPath();
@@ -472,58 +652,139 @@ function drawWorldTerrain() {
         ctx.restore();
     }
 
-    // Animated River
+    // Animated River with detailed pixel-art banks, reeds, lilies & wooden bridges
     const time = Date.now() / 1000;
     ctx.save();
-    // Riverbanks
-    ctx.fillStyle = '#8c7a5b';
-    ctx.fillRect(0, river.y - 6, WORLD_WIDTH, river.height + 12);
+    // Sandy/earthy riverbanks with dark trim
+    ctx.fillStyle = '#5c4b37';
+    ctx.fillRect(0, river.y - 8, WORLD_WIDTH, river.height + 16);
+    ctx.fillStyle = '#9c8562';
+    ctx.fillRect(0, river.y - 5, WORLD_WIDTH, river.height + 10);
 
     // Water gradient
     const waterGrad = ctx.createLinearGradient(0, river.y, 0, river.y + river.height);
-    waterGrad.addColorStop(0, '#1e88e5');
+    waterGrad.addColorStop(0, '#1976d2');
     waterGrad.addColorStop(0.5, '#29b6f6');
     waterGrad.addColorStop(1, '#1565c0');
     ctx.fillStyle = waterGrad;
     ctx.fillRect(0, river.y, WORLD_WIDTH, river.height);
+
+    // Subtle dark edge under north bank
+    ctx.fillStyle = 'rgba(13, 45, 92, 0.35)';
+    ctx.fillRect(0, river.y, WORLD_WIDTH, 7);
 
     // Flowing water ripples
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
     ctx.lineWidth = 2;
     for (let wx = ((time * 45) % 120) - 120; wx < WORLD_WIDTH; wx += 120) {
         ctx.beginPath();
-        ctx.moveTo(wx, river.y + 20);
-        ctx.quadraticCurveTo(wx + 25, river.y + 14, wx + 50, river.y + 20);
+        ctx.moveTo(wx, river.y + 22);
+        ctx.quadraticCurveTo(wx + 25, river.y + 16, wx + 50, river.y + 22);
         ctx.stroke();
 
         ctx.beginPath();
-        ctx.moveTo(wx + 55, river.y + 48);
-        ctx.quadraticCurveTo(wx + 80, river.y + 54, wx + 105, river.y + 48);
+        ctx.moveTo(wx + 55, river.y + 49);
+        ctx.quadraticCurveTo(wx + 80, river.y + 55, wx + 105, river.y + 49);
         ctx.stroke();
     }
-    ctx.restore();
 
-    // Wooden Bridges
-    bridges.forEach(b => {
+    // Water lilies
+    riverDetails.lilies.forEach(lily => {
+        if (lily.x < camera.x - 30 || lily.x > camera.x + SCREEN_WIDTH + 30) return;
+        const bobY = Math.sin(time * 2 + lily.phase) * 1.5;
         ctx.save();
-        ctx.fillStyle = 'rgba(0,0,0,0.25)';
-        ctx.fillRect(b.x + 4, b.y + 6, b.width, b.height);
+        ctx.translate(lily.x, lily.y + bobY);
+        ctx.rotate(lily.angle);
+        ctx.fillStyle = '#1b5e20';
+        ctx.beginPath();
+        ctx.arc(0, 0, lily.r + 1.5, 0.25, Math.PI * 2 - 0.25);
+        ctx.lineTo(0, 0);
+        ctx.closePath();
+        ctx.fill();
 
-        // Planks
-        ctx.fillStyle = '#8d6e63';
-        ctx.fillRect(b.x, b.y, b.width, b.height);
-        ctx.strokeStyle = '#4e342e';
-        ctx.lineWidth = 2;
-        for (let py = b.y + 10; py < b.y + b.height; py += 12) {
+        ctx.fillStyle = '#4caf50';
+        ctx.beginPath();
+        ctx.arc(0, 0, lily.r, 0.3, Math.PI * 2 - 0.3);
+        ctx.lineTo(0, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        if (lily.hasFlower) {
+            ctx.fillStyle = '#ffb6c1';
             ctx.beginPath();
-            ctx.moveTo(b.x, py);
-            ctx.lineTo(b.x + b.width, py);
+            ctx.arc(-1, -1, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#fff59d';
+            ctx.beginPath();
+            ctx.arc(-1, -1, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.restore();
+    });
+
+    // Riverbank reeds swaying in the breeze
+    riverDetails.reeds.forEach(reed => {
+        if (reed.x < camera.x - 20 || reed.x > camera.x + SCREEN_WIDTH + 20) return;
+        const sway = Math.sin(time * 2 + reed.phase) * 3;
+        ctx.strokeStyle = '#2e7d32';
+        ctx.lineWidth = 2;
+        for (let k = -1; k <= 1; k++) {
+            ctx.beginPath();
+            ctx.moveTo(reed.x + k * 4, reed.y);
+            ctx.lineTo(reed.x + k * 5 + sway, reed.y - 14 - Math.abs(k) * 2);
             ctx.stroke();
         }
-        // Side rails
+        // Cattail head
         ctx.fillStyle = '#5d4037';
-        ctx.fillRect(b.x - 4, b.y, 8, b.height);
-        ctx.fillRect(b.x + b.width - 4, b.y, 8, b.height);
+        ctx.fillRect(reed.x + sway - 1.5, reed.y - 15, 3, 5);
+    });
+    ctx.restore();
+
+    // Detailed Pixel-Art Wooden Bridges
+    bridges.forEach(b => {
+        ctx.save();
+        // Water shadow beneath bridge
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+        ctx.fillRect(b.x + 6, b.y + 8, b.width, b.height);
+
+        // Dark bridge outline
+        ctx.fillStyle = '#3e2723';
+        ctx.fillRect(b.x - 3, b.y - 2, b.width + 6, b.height + 4);
+
+        // Alternating wooden planks with nails
+        const plankH = 11;
+        let idx = 0;
+        for (let py = b.y; py < b.y + b.height; py += plankH) {
+            const h = Math.min(plankH - 1, b.y + b.height - py);
+            ctx.fillStyle = (idx % 2 === 0) ? '#9e704c' : '#8a5d3b';
+            ctx.fillRect(b.x, py, b.width, h);
+            ctx.fillStyle = '#4e342e';
+            ctx.fillRect(b.x, py + h, b.width, 1.5);
+
+            // Plank nails
+            ctx.fillStyle = '#3e2723';
+            ctx.fillRect(b.x + 10, py + 3, 2, 2);
+            ctx.fillRect(b.x + b.width - 12, py + 3, 2, 2);
+            idx++;
+        }
+
+        // Side rails & corner posts
+        ctx.fillStyle = '#5d4037';
+        ctx.fillRect(b.x - 5, b.y, 9, b.height);
+        ctx.fillRect(b.x + b.width - 4, b.y, 9, b.height);
+
+        const posts = [
+            [b.x - 6, b.y - 3],
+            [b.x + b.width - 6, b.y - 3],
+            [b.x - 6, b.y + b.height - 9],
+            [b.x + b.width - 6, b.y + b.height - 9]
+        ];
+        posts.forEach(([px, py]) => {
+            ctx.fillStyle = '#3e2723';
+            ctx.fillRect(px, py, 12, 12);
+            ctx.fillStyle = '#b5845d';
+            ctx.fillRect(px + 2, py + 2, 8, 8);
+        });
         ctx.restore();
     });
 }
