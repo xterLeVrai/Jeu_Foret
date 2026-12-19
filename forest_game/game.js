@@ -104,6 +104,14 @@ let carriedAnimal = null; // Animal porté par la joueuse, à rapporter au poula
 // Screen transition fade (1 -> 0)
 let screenFade = 0;
 
+// Message temporaire affiché en haut de l'écran (sifflet, manette, renard...)
+const hudMessage = { text: '', color: '#ffffff', timer: 0 };
+function showHudMessage(text, color = '#ffffff') {
+    hudMessage.text = text;
+    hudMessage.color = color;
+    hudMessage.timer = 150; // ~2,5 secondes
+}
+
 // PowerUps
 let powerups = [];
 let speedBoostTimer = 0;
@@ -1136,6 +1144,12 @@ function addScore(points, x, y, text, color = '#FFD700') {
     }
 }
 
+function animalTypeLabel(type) {
+    if (type === 'golden') return "poule d'or";
+    if (type === 'chicken') return 'poule';
+    return 'lapin';
+}
+
 // Deliver a captured animal to the coop (player deposit or dog herding)
 function deliverAnimalToCoop(animal, source = 'player') {
     if (dog && dog.herdTarget === animal) dog.herdTarget = null;
@@ -1154,6 +1168,9 @@ function deliverAnimalToCoop(animal, source = 'player') {
     playCaptureSound();
     if (animal.type === 'chicken' || animal.type === 'golden') {
         playChickenSound();
+    }
+    if (source === 'dog') {
+        showHudMessage("🐕 Le chien a ramené un(e) " + animalTypeLabel(animal.type) + " ! +" + animal.points + " point" + (animal.points > 1 ? "s" : ""), "#a8e6cf");
     }
 }
 
@@ -1551,6 +1568,7 @@ class Fox {
         this.state = 'hunting';
         this.movingLeft = false;
         this.distToCoop = 999;
+        this.stolenType = null; // Animal emporté au poulailler (dessiné dans ses pattes en fuyant)
     }
 
     update() {
@@ -1593,7 +1611,9 @@ class Fox {
                     if (victimIndex >= 0) animals.splice(victimIndex, 1);
                     const stolenPoints = Math.min(victim.points, score);
                     score = Math.max(0, score - stolenPoints);
-                    floatingTexts.push(new FloatingText(this.x, this.y - 10, "-" + stolenPoints + " 🦊", "#ff4757"));
+                    this.stolenType = victim.type;
+                    floatingTexts.push(new FloatingText(coop.x + coop.width / 2, coop.y - 16, "-" + stolenPoints + " 🦊", "#ff4757"));
+                    showHudMessage("🦊 Le renard emporte un(e) " + animalTypeLabel(victim.type) + " ! -" + stolenPoints + " point" + (stolenPoints > 1 ? "s" : ""), "#ff6b6b");
                     triggerShake();
                     playFoxSound();
                     // A new wild animal appears to keep the forest populated
@@ -1657,6 +1677,17 @@ class Fox {
         }
 
         safeDrawAnimatedImage(foxImg, this.x, this.y + bob, this.width, this.height, this.movingLeft, rot, 1.04, 0.96);
+
+        // Animal volé au poulailler : visible dans les pattes du renard qui s'enfuit
+        if (this.stolenType) {
+            let stolenImg = animalImg;
+            if (this.stolenType === 'chicken') stolenImg = chickenImg;
+            else if (this.stolenType === 'golden') stolenImg = goldenImg;
+            const ss = 30;
+            const stolenX = this.x + (this.movingLeft ? -ss * 0.55 : this.width - ss * 0.45);
+            const stolenY = this.y + bob - ss * 0.35;
+            safeDrawAnimatedImage(stolenImg, stolenX, stolenY, ss, ss, this.movingLeft, Math.sin(t * 1.5) * 0.12, 1, 1);
+        }
 
         // Glowing red eyes with soft flare when hunting near the coop
         if (this.state === 'hunting' && this.distToCoop < 300) {
@@ -1731,6 +1762,24 @@ function playBarkSound() {
     const sound = dogBarkAudio.cloneNode();
     sound.volume = 0.3;
     sound.play().catch(e => console.error("Error playing bark sound:", e));
+}
+
+function playWhistleSound() {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    [0, 0.14].forEach((offset, i) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(i === 0 ? 1400 : 1900, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(i === 0 ? 1900 : 1500, now + offset + 0.11);
+        gain.gain.setValueAtTime(0.06, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.008, now + offset + 0.12);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.13);
+    });
 }
 
 function playChickenSound() {
@@ -1894,7 +1943,6 @@ class Dog {
 }
 
 // Whistle: send the dog to herd the nearest wild animal to the coop (or recall it)
-const DOG_HERD_RANGE = 700;
 function whistleDog() {
     if (!dog || !isPlaying || isPaused || isCountingDown || gameWon) return;
 
@@ -1903,6 +1951,8 @@ function whistleDog() {
         const target = dog.herdTarget;
         if (!target.captured && !target.removed) target.herded = false;
         dog.herdTarget = null;
+        playWhistleSound();
+        showHudMessage("🐕 Le chien revient !", "#ffffff");
         floatingTexts.push(new FloatingText(dog.x, dog.y - 16, "Reviens !", "#ffffff"));
         return;
     }
@@ -1921,15 +1971,16 @@ function whistleDog() {
         }
     }
 
-    if (best && bestDist <= DOG_HERD_RANGE) {
+    if (best) {
         best.herded = true;
         best.fleeing = false;
         best.alertTimer = 0;
         dog.herdTarget = best;
-        playBarkSound();
+        playWhistleSound();
+        showHudMessage("🐕 Le chien va chercher un(e) " + animalTypeLabel(best.type) + " !", "#a8e6cf");
         floatingTexts.push(new FloatingText(dog.x, dog.y - 16, "🐕 Au poulailler !", "#a8e6cf"));
     } else {
-        floatingTexts.push(new FloatingText(dog.x, dog.y - 16, "Trop loin...", "#ffffff"));
+        showHudMessage("Aucun animal sauvage à ramener !", "#ffffff");
     }
 }
 
@@ -2176,30 +2227,61 @@ function safeDrawAnimatedImage(img, x, y, w, h, flipX = false, rotation = 0, sca
 }
 
 // Gamepad Support
-let gamepadWhistleWasPressed = false;
-function handleGamepad() {
+const gamepadPrev = { a: false, start: false, whistle: false };
+function getActiveGamepad() {
+    if (!navigator.getGamepads) return null;
     const gamepads = navigator.getGamepads();
-    const gp = gamepads[0];
+    // Ne pas supposer que la manette est à l'index 0 (d'autres périphériques peuvent l'occuper)
+    for (const gp of gamepads) {
+        if (gp && gp.connected) return gp;
+    }
+    return null;
+}
+window.addEventListener('gamepadconnected', () => {
+    showHudMessage('🎮 Manette connectée : Stick/Croix = déplacer, B/X/Y = siffler, Start = pause', '#a8e6cf');
+});
+
+function handleGamepad() {
+    const gp = getActiveGamepad();
     if (!gp) {
         gamepadState = {};
+        gamepadPrev.a = false;
+        gamepadPrev.start = false;
+        gamepadPrev.whistle = false;
         return;
     }
 
     const threshold = 0.25;
-    gamepadState['ArrowLeft'] = gp.axes[0] < -threshold;
-    gamepadState['ArrowRight'] = gp.axes[0] > threshold;
-    gamepadState['ArrowUp'] = gp.axes[1] < -threshold;
-    gamepadState['ArrowDown'] = gp.axes[1] > threshold;
+    const axes = gp.axes || [];
+    const btn = (i) => !!(gp.buttons && gp.buttons[i] && gp.buttons[i].pressed);
 
-    if (gp.buttons[0] && gp.buttons[0].pressed) {
-        if (!isPlaying && !gameWon) startGame();
-        else if (gameWon) startCountdown();
+    gamepadState['ArrowLeft'] = (axes[0] || 0) < -threshold || btn(14);
+    gamepadState['ArrowRight'] = (axes[0] || 0) > threshold || btn(15);
+    gamepadState['ArrowUp'] = (axes[1] || 0) < -threshold || btn(12);
+    gamepadState['ArrowDown'] = (axes[1] || 0) > threshold || btn(13);
+
+    // Bouton A / Croix : valider / rejouer (sur front montant)
+    const aPressed = btn(0);
+    if (aPressed && !gamepadPrev.a) {
+        if (!isPlaying && !gameWon && !isCountingDown) {
+            const input = document.getElementById('player-name-input');
+            if (input && input.value.trim() === '') input.value = playerName || 'Joueur';
+            startGame();
+        } else if (gameWon) {
+            startCountdown();
+        }
     }
+    gamepadPrev.a = aPressed;
 
-    // Bouton B / X : sifflet pour envoyer le chien chercher un animal (sur front montant)
-    const whistlePressed = (gp.buttons[1] && gp.buttons[1].pressed) || (gp.buttons[2] && gp.buttons[2].pressed);
-    if (whistlePressed && !gamepadWhistleWasPressed) whistleDog();
-    gamepadWhistleWasPressed = !!whistlePressed;
+    // Start ou Select : pause / reprendre (sur front montant)
+    const startPressed = btn(9) || btn(8);
+    if (startPressed && !gamepadPrev.start) togglePause();
+    gamepadPrev.start = startPressed;
+
+    // B / X / Y : sifflet pour envoyer le chien chercher un animal (sur front montant)
+    const whistlePressed = btn(1) || btn(2) || btn(3);
+    if (whistlePressed && !gamepadPrev.whistle) whistleDog();
+    gamepadPrev.whistle = whistlePressed;
 }
 
 // --- Touch controls (virtual joystick + pause button) ---
@@ -2807,6 +2889,30 @@ function draw() {
     if (screenFade > 0) {
         ctx.fillStyle = `rgba(14, 26, 18, ${screenFade})`;
         ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+    }
+
+    // Message temporaire (sifflet, manette, vol du renard...)
+    if (hudMessage.timer > 0) {
+        hudMessage.timer--;
+        const alpha = Math.min(1, hudMessage.timer / 30);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = 'bold 17px Outfit';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const boxW = Math.min(SCREEN_WIDTH - 24, ctx.measureText(hudMessage.text).width + 36);
+        const boxX = SCREEN_WIDTH / 2 - boxW / 2;
+        const boxY = SCREEN_HEIGHT - 66;
+        ctx.fillStyle = 'rgba(14, 26, 18, 0.9)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(boxX, boxY, boxW, 38, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = hudMessage.color;
+        ctx.fillText(hudMessage.text, SCREEN_WIDTH / 2, boxY + 20);
+        ctx.restore();
     }
 }
 

@@ -22,9 +22,9 @@
                 <p style="font-size: 0.8em; margin-top: 20px; opacity: 0.7; line-height: 1.5;">
                     🐇 Lapin = 1 | 🐔 Poule = 2 | 🌟 Or = 10 !<br>
                     Attrapez un animal, puis rapportez-le au poulailler pour marquer !<br>
-                    Sifflez votre chien (<strong>E</strong> / <strong>Espace</strong> / 🐕) pour qu'il en ramène un aussi.<br>
-                    Faire fuir un renard rapporte <strong>+1 point</strong> !<br>
-                    Objectif : 30 points | Flèches, ZQSD / WASD, 🎮 manette ou 📱 joystick tactile<br>
+                    <strong>Sifflet 🐕</strong> (<strong>E</strong> / <strong>Espace</strong> / manette <strong>B-X-Y</strong>) : le chien va chercher l'animal sauvage le plus proche et le ramène au poulailler.<br>
+                    Faire fuir un renard rapporte <strong>+1 point</strong> ! Attention : le renard qui atteint le poulailler vole un animal.<br>
+                    Objectif : 30 points | Flèches, ZQSD / WASD, manette (stick/croix, A = valider, B/X/Y = siffler, Start = pause) ou joystick tactile<br>
                     Touche <strong>P</strong> ou <strong>Échap</strong> = Pause | <strong>Entrée</strong> = Valider
                 </p>
             </div>
@@ -67,6 +67,7 @@
                 </div>
             </div>
             <div class="hud-controls">
+                <button onclick="whistleDog()" class="hud-btn btn-whistle" title="Le chien ramène l'animal sauvage le plus proche au poulailler (touche E / Espace, manette B-X-Y)">🐕 Siffler le chien</button>
                 <button onclick="returnToMenu()" class="hud-btn btn-menu">Changer de joueur 👥</button>
                 <button onclick="startCountdown()" class="hud-btn btn-reset">Recommencer 🔄</button>
             </div>

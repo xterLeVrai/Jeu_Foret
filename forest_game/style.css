@@ -126,6 +126,11 @@ body.touch-device #touch-whistle-btn {
     display: flex;
 }
 
+/* Sur mobile, le bouton rond 🐕 du canvas remplace le bouton HUD */
+body.touch-device .hud-btn.btn-whistle {
+    display: none;
+}
+
 h1 {
     margin-top: 0;
     font-size: 2.8em;
@@ -306,6 +311,7 @@ input[type="text"]:focus {
 .hud-controls {
     display: flex;
     justify-content: center;
+    flex-wrap: wrap;
     gap: 12px;
     pointer-events: auto;
     /* Enable clicks for buttons */
@@ -322,6 +328,11 @@ input[type="text"]:focus {
     font-weight: 600;
     transition: all 0.2s ease;
     box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
+}
+
+.btn-whistle {
+    background: linear-gradient(135deg, #55efc4, #00b894);
+    box-shadow: 0 4px 10px rgba(0, 184, 148, 0.35);
 }
 
 .btn-menu {

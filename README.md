@@ -16,25 +16,25 @@ Attrapez les animaux de la forêt et ramenez-les vite dans le poulailler avant q
 
 ## 🕹️ Commandes
 
-| Action | Clavier (AZERTY / QWERTY) | Flèches | Manette USB |
-| :--- | :--- | :--- | :--- |
-| **Se déplacer** | **Z Q S D** ou **W A S D** | **⬆️ ⬇️ ⬅️ ➡️** | Stick analogique gauche | Joystick tactile (écran mobile) |
-| **Siffler le chien (berger)** | Touche **E** ou **Espace** | - | Bouton B / X | Bouton 🐕 (écran mobile) |
-| **Pause / Reprendre** | Touche **P** ou **Échap** | - | - |
-| **Valider le nom** | Touche **Entrée** | - | Bouton A / Croix |
-| **Rejouer** | Bouton écran | - | Bouton A / Croix |
+| Action | Clavier (AZERTY / QWERTY) | Flèches | Manette USB | Écran tactile |
+| :--- | :--- | :--- | :--- | :--- |
+| **Se déplacer** | **Z Q S D** ou **W A S D** | **⬆️ ⬇️ ⬅️ ➡️** | Stick gauche ou croix directionnelle | Joystick virtuel |
+| **Siffler le chien (berger)** | Touche **E** ou **Espace** | - | Bouton **B / X / Y** | Bouton 🐕 |
+| **Pause / Reprendre** | Touche **P** ou **Échap** | - | Bouton **Start** (ou Select) | Bouton ⏸ |
+| **Valider le nom** | Touche **Entrée** | - | Bouton **A / Croix** | Bouton écran |
+| **Rejouer** | Bouton écran | - | Bouton **A / Croix** | Bouton écran |
 
 ---
 
 ## 🎯 Objectif & Points
 
 * **Objectif** : Atteindre **30 points** le plus vite possible pour inscrire son record au Panthéon des scores ! La joueuse ne porte qu'un seul animal à la fois : les points ne sont marqués qu'une fois l'animal rapporté au poulailler.
-* 🐕 **Chien de berger** : Sifflez-le (**E** / **Espace** / bouton 🐕 / manette B-X) pour qu'il ramène lui aussi le plus proche animal sauvage au poulailler (il traverse les ponts et contourne les obstacles). Vous pouvez ainsi rapporter deux animaux en même temps. Sifflez à nouveau pour le rappeler.
+* 🐕 **Chien de berger** : Sifflez-le (**E** / **Espace** / bouton HUD « Siffler le chien » / bouton 🐕 sur mobile / manette **B-X-Y**) pour qu'il aille chercher l'animal sauvage le plus proche (où qu'il soit sur la carte) et le ramène au poulailler en contournant les obstacles et en traversant les ponts. Vous pouvez ainsi rapporter deux animaux en même temps. Sifflez à nouveau pour le rappeler. Un message à l'écran confirme chaque action.
 * 🐇 **Lapin** : +1 point
 * 🐔 **Poule** : +2 points (avec caquètement sonore !)
 * 🌟 **Poule d'Or** : +10 points (très rapide et éphémère !)
 * ⚡ **Éclair jaune** : Bonus de super vitesse temporaire
-* 🦊 **Renard** : Fonce sur le poulailler et emporte l'un des animaux capturés (vous perdez ses points) ! Heureusement, votre fidèle chien veille et aboie pour le faire fuir quand il approche. Faire fuir un renard (en le touchant ou grâce à l'aboiement du chien) rapporte **+1 point** !
+* 🦊 **Renard** : Fonce sur le poulailler et emporte visiblement l'un des animaux capturés dans ses pattes (vous perdez ses points, un message l'annonce) ! Heureusement, votre fidèle chien veille et aboie pour le faire fuir quand il approche. Faire fuir un renard (en le touchant ou grâce à l'aboiement du chien) rapporte **+1 point** !
 
 ---
 
