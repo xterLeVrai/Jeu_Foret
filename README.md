@@ -18,7 +18,8 @@ Attrapez les animaux de la forêt et ramenez-les vite dans le poulailler avant q
 
 | Action | Clavier (AZERTY / QWERTY) | Flèches | Manette USB |
 | :--- | :--- | :--- | :--- |
-| **Se déplacer** | **Z Q S D** ou **W A S D** | **⬆️ ⬇️ ⬅️ ➡️** | Stick analogique gauche |
+| **Se déplacer** | **Z Q S D** ou **W A S D** | **⬆️ ⬇️ ⬅️ ➡️** | Stick analogique gauche | Joystick tactile (écran mobile) |
+| **Siffler le chien (berger)** | Touche **E** ou **Espace** | - | Bouton B / X | Bouton 🐕 (écran mobile) |
 | **Pause / Reprendre** | Touche **P** ou **Échap** | - | - |
 | **Valider le nom** | Touche **Entrée** | - | Bouton A / Croix |
 | **Rejouer** | Bouton écran | - | Bouton A / Croix |
@@ -27,12 +28,13 @@ Attrapez les animaux de la forêt et ramenez-les vite dans le poulailler avant q
 
 ## 🎯 Objectif & Points
 
-* **Objectif** : Atteindre **30 points** le plus vite possible pour inscrire son record au Panthéon des scores !
+* **Objectif** : Atteindre **30 points** le plus vite possible pour inscrire son record au Panthéon des scores ! La joueuse ne porte qu'un seul animal à la fois : les points ne sont marqués qu'une fois l'animal rapporté au poulailler.
+* 🐕 **Chien de berger** : Sifflez-le (**E** / **Espace** / bouton 🐕 / manette B-X) pour qu'il ramène lui aussi le plus proche animal sauvage au poulailler (il traverse les ponts et contourne les obstacles). Vous pouvez ainsi rapporter deux animaux en même temps. Sifflez à nouveau pour le rappeler.
 * 🐇 **Lapin** : +1 point
 * 🐔 **Poule** : +2 points (avec caquètement sonore !)
 * 🌟 **Poule d'Or** : +10 points (très rapide et éphémère !)
 * ⚡ **Éclair jaune** : Bonus de super vitesse temporaire
-* 🦊 **Renard** : Fonce sur le poulailler pour vous voler 2 points ! Heureusement, votre fidèle chien veille et aboie pour le faire fuir quand il approche.
+* 🦊 **Renard** : Fonce sur le poulailler et emporte l'un des animaux capturés (vous perdez ses points) ! Heureusement, votre fidèle chien veille et aboie pour le faire fuir quand il approche. Faire fuir un renard (en le touchant ou grâce à l'aboiement du chien) rapporte **+1 point** !
 
 ---
 

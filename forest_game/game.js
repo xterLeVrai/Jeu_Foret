@@ -99,6 +99,7 @@ let weatherParticles = [];
 let obstacles = [];
 let foxes = [];
 let dog;
+let carriedAnimal = null; // Animal porté par la joueuse, à rapporter au poulailler
 
 // Screen transition fade (1 -> 0)
 let screenFade = 0;
@@ -1118,6 +1119,81 @@ function spawnFirework() {
     }
 }
 
+// Central scoring helper: updates score, shows floating text and triggers victory
+function addScore(points, x, y, text, color = '#FFD700') {
+    if (!points) return;
+    score += points;
+    if (text) floatingTexts.push(new FloatingText(x, y, text, color));
+    if (score >= targetScore && !gameWon) {
+        gameWon = true;
+        for (let j = 0; j < 20; j++) {
+            setTimeout(spawnFirework, Math.random() * 2000);
+        }
+        setTimeout(() => {
+            saveHighScore();
+            showVictoryScreen();
+        }, 2000);
+    }
+}
+
+// Deliver a captured animal to the coop (player deposit or dog herding)
+function deliverAnimalToCoop(animal, source = 'player') {
+    if (dog && dog.herdTarget === animal) dog.herdTarget = null;
+    animal.herded = false;
+    animal.carried = false;
+    animal.captured = true;
+    const margin = 8;
+    animal.x = coop.x + margin + Math.random() * Math.max(0, coop.width - margin * 2 - animal.width);
+    animal.y = coop.y + margin + Math.random() * Math.max(0, coop.height - margin * 2 - animal.height);
+    animal.dx = (Math.random() - 0.5) * 0.5;
+    animal.dy = (Math.random() - 0.5) * 0.5;
+
+    const prefix = (source === 'dog') ? '🐕 +' : '+';
+    addScore(animal.points, coop.x + coop.width / 2, coop.y - 10, prefix + animal.points, '#FFD700');
+    spawnCaptureParticles(coop.x + coop.width / 2, coop.y + coop.height / 2);
+    playCaptureSound();
+    if (animal.type === 'chicken' || animal.type === 'golden') {
+        playChickenSound();
+    }
+}
+
+// Scare a hunting fox away: the fox flees and the player earns 1 point
+function scareFoxAway(fox) {
+    if (fox.state !== 'hunting') return;
+    fox.state = 'fleeing';
+    addScore(1, fox.x + fox.width / 2, fox.y - 6, '+1 🦊', '#ff9f43');
+    for (let i = 0; i < 6; i++) {
+        const p = new Particle(fox.x + fox.width / 2, fox.y + fox.height / 2, '#ff9f43');
+        p.life = 22;
+        p.maxLife = 22;
+        particles.push(p);
+    }
+}
+
+// Waypoint for an animal herded by the dog to the coop (uses a bridge to cross the river)
+function getHerdedTarget(animal) {
+    const cx = animal.x + animal.width / 2;
+    const cy = animal.y + animal.height / 2;
+    if (cy > river.y - 26) {
+        const aligned = isInsideBridgeCorridor(animal.x, animal.width);
+        let nearest = bridges[0];
+        let best = Infinity;
+        for (const b of bridges) {
+            const bx = b.x + b.width / 2;
+            const d = Math.abs(bx - cx);
+            if (d < best) { best = d; nearest = b; }
+        }
+        const bx = nearest.x + nearest.width / 2;
+        if (!aligned) {
+            // Rejoindre l'entrée sud du pont le plus proche (bien au sud de la berge)
+            return { x: bx, y: river.y + river.height + 40 };
+        }
+        // Traverser le pont vers le nord (bien au nord de la berge)
+        return { x: bx, y: river.y - 50 };
+    }
+    return { x: coop.x + coop.width / 2, y: coop.y + coop.height / 2 };
+}
+
 class Animal {
     constructor(type = 'rabbit') {
         this.type = type;
@@ -1154,11 +1230,17 @@ class Animal {
             this.speed = (this.type === 'chicken') ? 1.0 : 0.85;
         }
 
+        // Vitesse de déplacement lorsqu'il est ramené par le chien
+        this.herdSpeed = (this.type === 'golden') ? 1.6 : (this.type === 'chicken' ? 1.0 : 1.15);
+
         const angle = Math.random() * Math.PI * 2;
         this.dx = Math.cos(angle) * this.speed;
         this.dy = Math.sin(angle) * this.speed;
         this.changeDirTimer = 0;
         this.captured = false;
+        this.carried = false;
+        this.herded = false;
+        this.herdDetour = 0;
         this.fleeing = false;
         this.alertTimer = 0;
         this.alertCooldown = 0;
@@ -1186,6 +1268,20 @@ class Animal {
             return;
         }
 
+        // Carried by the player: held above her head until dropped at the coop.
+        // The golden timer is paused while carried, to reward a successful catch.
+        if (this.carried) {
+            const targetX = player.x + player.width / 2 - this.width / 2;
+            const targetY = player.y - this.height + 6;
+            this.x += (targetX - this.x) * 0.35;
+            this.y += (targetY - this.y) * 0.35;
+            this.dx = player.facingLeft ? -1 : 1;
+            this.dy = 0;
+            this.fleeing = false;
+            this.alertTimer = 0;
+            return;
+        }
+
         // Golden Chicken Logic + sparkle trail
         if (this.type === 'golden') {
             this.lifeTime--;
@@ -1202,6 +1298,50 @@ class Animal {
                 this.removed = true;
                 return;
             }
+        }
+
+        // Herded by the dog: walks toward the coop (via a bridge if needed)
+        if (this.herded) {
+            this.fleeing = false;
+            this.alertTimer = 0;
+
+            if (rectsOverlap(this.x, this.y, this.width, this.height, coop.x, coop.y, coop.width, coop.height)) {
+                deliverAnimalToCoop(this, 'dog');
+                return;
+            }
+
+            const cx = this.x + this.width / 2;
+            const cy = this.y + this.height / 2;
+            const target = getHerdedTarget(this);
+            const tdx = target.x - cx;
+            const tdy = target.y - cy;
+            const tdist = Math.hypot(tdx, tdy);
+            if (tdist > 1) {
+                const stepX = (tdx / tdist) * this.herdSpeed;
+                const stepY = (tdy / tdist) * this.herdSpeed;
+                const stuckInside = collidesWithEnvironment(this.x, this.y, this.width, this.height);
+                const blockedX = !stuckInside && collidesWithEnvironment(this.x + stepX, this.y, this.width, this.height);
+                const blockedY = !stuckInside && collidesWithEnvironment(this.x, this.y + stepY, this.width, this.height);
+                if (!blockedX) this.x += stepX;
+                if (!blockedY) this.y += stepY;
+                if (blockedX && blockedY) {
+                    // Contournement simple : glisser perpendiculairement à l'obstacle
+                    if (!this.herdDetour) this.herdDetour = Math.random() < 0.5 ? 1 : -1;
+                    const px = -stepY * this.herdDetour;
+                    const py = stepX * this.herdDetour;
+                    if (!collidesWithEnvironment(this.x + px, this.y + py, this.width, this.height)) {
+                        this.x += px;
+                        this.y += py;
+                    } else {
+                        this.herdDetour *= -1;
+                    }
+                } else {
+                    this.herdDetour = 0;
+                }
+                this.dx = stepX;
+                this.dy = stepY;
+            }
+            return;
         }
 
         // Calculate distance to player
@@ -1254,7 +1394,7 @@ class Animal {
         if (this.type === 'chicken') img = chickenImg;
         if (this.type === 'golden') img = goldenImg;
 
-        const size = this.captured ? 32 : 48;
+        const size = this.carried ? 40 : (this.captured ? 32 : 48);
         const t = Date.now() / 1000 + this.animPhase;
         const flipX = this.dx < 0;
 
@@ -1263,7 +1403,11 @@ class Animal {
         let scaleX = 1;
         let scaleY = 1;
 
-        if (!this.captured) {
+        if (this.carried) {
+            // Wiggling in the player's arms
+            offsetY = -2 + Math.sin(t * 4) * 1.5;
+            rot = Math.sin(t * 4) * 0.08;
+        } else if (!this.captured) {
             if (this.type === 'rabbit') {
                 // Hopping cycle
                 const hop = Math.abs(Math.sin(t * (this.fleeing ? 9 : 4.5)));
@@ -1288,15 +1432,86 @@ class Animal {
         }
 
         ctx.save();
-        if (this.type === 'golden' && !this.captured) {
-            const glow = 12 + Math.sin(t * 6) * 6;
+        const cx = this.x + size / 2;
+        const groundY = this.y + size - 3;
+
+        // Grounded shadow that shrinks when jumping/hopping (none while carried)
+        if (!this.carried) {
+            const jumpHeight = Math.max(0, -offsetY);
+            const shadowScale = Math.max(0.55, 1 - jumpHeight * 0.035);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+            ctx.beginPath();
+            ctx.ellipse(cx, groundY, (size * 0.34) * shadowScale, (size * 0.12) * shadowScale, 0, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Golden Chicken rotating halo rays + orbiting sparkles
+        if (this.type === 'golden' && !this.captured && !this.carried) {
+            const haloY = this.y + size / 2 + offsetY;
+            ctx.save();
+            ctx.translate(cx, haloY);
+            ctx.rotate(t * 1.4);
+            for (let i = 0; i < 6; i++) {
+                ctx.rotate(Math.PI / 3);
+                const grad = ctx.createLinearGradient(0, 0, 0, -size * 0.85);
+                grad.addColorStop(0, 'rgba(255, 223, 70, 0.55)');
+                grad.addColorStop(1, 'rgba(255, 215, 0, 0)');
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.moveTo(-4, 0);
+                ctx.lineTo(0, -size * 0.85);
+                ctx.lineTo(4, 0);
+                ctx.closePath();
+                ctx.fill();
+            }
+            ctx.restore();
+
+            const glow = 16 + Math.sin(t * 6) * 8;
             ctx.shadowBlur = glow;
             ctx.shadowColor = '#ffd700';
         }
+
+        // Speed/dust puff trail when fleeing
+        if (!this.captured && !this.carried && this.fleeing) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+            ctx.lineWidth = 1.8;
+            ctx.lineCap = 'round';
+            const dir = flipX ? 1 : -1;
+            const trailX = cx + dir * (size * 0.38);
+            const trailY = this.y + size * 0.62 + offsetY;
+            for (let i = 0; i < 2; i++) {
+                const len = 6 + ((Math.sin(t * 20 + i * 2) + 1) * 4);
+                ctx.beginPath();
+                ctx.moveTo(trailX, trailY + i * 7 - 4);
+                ctx.lineTo(trailX + dir * len, trailY + i * 7 - 4);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
         safeDrawAnimatedImage(img, this.x, this.y + offsetY, size, size, flipX, rot, scaleX, scaleY);
 
+        // Orbiting golden star for Golden Chicken
+        if (this.type === 'golden' && !this.captured && !this.carried) {
+            ctx.save();
+            ctx.shadowBlur = 8;
+            ctx.shadowColor = '#fff3a0';
+            ctx.fillStyle = '#fff8c4';
+            for (let i = 0; i < 2; i++) {
+                const a = t * 3.5 + i * Math.PI;
+                const sx = cx + Math.cos(a) * (size * 0.45);
+                const sy = this.y + size * 0.25 + offsetY + Math.sin(a * 1.5) * 6;
+                const sr = 2.5 + Math.sin(t * 10 + i) * 1;
+                ctx.beginPath();
+                ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        }
+
         // Micro-reaction bubble ('!') when startled by the player
-        if (!this.captured && this.alertTimer > 0) {
+        if (!this.captured && !this.carried && this.alertTimer > 0) {
             const floatY = (36 - this.alertTimer) * 0.25;
             const bx = this.x + size / 2;
             const by = this.y - 10 - floatY;
@@ -1364,17 +1579,25 @@ class Fox {
                 this.x += (stepX >= 0 ? 1 : -1) * this.speed;
             }
 
-            // Player scares fox
+            // Player scares fox (+1 point)
             if (rectsOverlap(player.x, player.y, player.width, player.height, this.x, this.y, this.width, this.height)) {
-                this.state = 'fleeing';
+                scareFoxAway(this);
             }
 
-            // Steal chicken from coop
+            // Steal an animal actually held in the coop (and its points)
             if (this.distToCoop < 55) {
-                if (score > 0) {
-                    score = Math.max(0, score - 2);
-                    floatingTexts.push(new FloatingText(this.x, this.y, "-2", "#ff4757"));
+                const pennedAnimals = animals.filter(a => a.captured);
+                if (pennedAnimals.length > 0) {
+                    const victim = pennedAnimals[Math.floor(Math.random() * pennedAnimals.length)];
+                    const victimIndex = animals.indexOf(victim);
+                    if (victimIndex >= 0) animals.splice(victimIndex, 1);
+                    const stolenPoints = Math.min(victim.points, score);
+                    score = Math.max(0, score - stolenPoints);
+                    floatingTexts.push(new FloatingText(this.x, this.y - 10, "-" + stolenPoints + " 🦊", "#ff4757"));
                     triggerShake();
+                    playFoxSound();
+                    // A new wild animal appears to keep the forest populated
+                    animals.push(new Animal(Math.random() > 0.45 ? 'chicken' : 'rabbit'));
                 }
                 this.state = 'fleeing';
             }
@@ -1390,24 +1613,72 @@ class Fox {
 
     draw() {
         const t = Date.now() / 120;
-        const bob = Math.sin(t) * 4;
-        const rot = Math.sin(t) * 0.08;
+        const isFleeing = this.state === 'fleeing';
+        const bob = Math.sin(isFleeing ? t * 1.5 : t) * (isFleeing ? 5 : 4);
+        const rot = Math.sin(isFleeing ? t * 1.5 : t) * (isFleeing ? 0.12 : 0.08);
+        const cx = this.x + this.width / 2;
+        const groundY = this.y + this.height - 2;
+
+        ctx.save();
+        // Ground shadow scaling with bob
+        const shadowScale = Math.max(0.65, 1 - Math.max(0, -bob) * 0.03);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+        ctx.beginPath();
+        ctx.ellipse(cx, groundY, (this.width * 0.42) * shadowScale, (this.height * 0.14) * shadowScale, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle menacing crimson aura when stalking near the coop
+        if (this.state === 'hunting' && this.distToCoop < 300) {
+            const pulse = 0.2 + Math.sin(t * 0.9) * 0.1;
+            const aura = ctx.createRadialGradient(cx, this.y + this.height / 2, 4, cx, this.y + this.height / 2, this.width * 0.72);
+            aura.addColorStop(0, `rgba(255, 45, 45, ${pulse})`);
+            aura.addColorStop(1, 'rgba(255, 0, 0, 0)');
+            ctx.fillStyle = aura;
+            ctx.beginPath();
+            ctx.arc(cx, this.y + this.height / 2, this.width * 0.72, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Speed lines when fleeing
+        if (isFleeing) {
+            const dir = this.movingLeft ? 1 : -1;
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+            ctx.lineWidth = 2;
+            ctx.lineCap = 'round';
+            for (let i = 0; i < 3; i++) {
+                const lx = cx + dir * (this.width * 0.48);
+                const ly = this.y + 12 + i * 10 + bob;
+                const len = 8 + ((Math.sin(t * 2 + i) + 1) * 5);
+                ctx.beginPath();
+                ctx.moveTo(lx, ly);
+                ctx.lineTo(lx + dir * len, ly);
+                ctx.stroke();
+            }
+        }
+
         safeDrawAnimatedImage(foxImg, this.x, this.y + bob, this.width, this.height, this.movingLeft, rot, 1.04, 0.96);
 
-        // Glowing red eyes when hunting near the coop
+        // Glowing red eyes with soft flare when hunting near the coop
         if (this.state === 'hunting' && this.distToCoop < 300) {
-            ctx.save();
             const eyeX = this.x + (this.movingLeft ? 13 : 33);
             const eyeY = this.y + bob + 16;
+            const eyeDir = this.movingLeft ? 5 : -5;
             ctx.fillStyle = '#ff2e2e';
-            ctx.shadowBlur = 10;
+            ctx.shadowBlur = 12;
             ctx.shadowColor = '#ff0000';
             ctx.beginPath();
-            ctx.arc(eyeX, eyeY, 2.5, 0, Math.PI * 2);
-            ctx.arc(eyeX + (this.movingLeft ? 5 : -5), eyeY, 2.5, 0, Math.PI * 2);
+            ctx.arc(eyeX, eyeY, 2.7, 0, Math.PI * 2);
+            ctx.arc(eyeX + eyeDir, eyeY, 2.7, 0, Math.PI * 2);
             ctx.fill();
-            ctx.restore();
+            // Bright white glint inside each eye
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = '#ffe6e6';
+            ctx.beginPath();
+            ctx.arc(eyeX, eyeY - 0.6, 1, 0, Math.PI * 2);
+            ctx.arc(eyeX + eyeDir, eyeY - 0.6, 1, 0, Math.PI * 2);
+            ctx.fill();
         }
+        ctx.restore();
     }
 }
 
@@ -1490,22 +1761,59 @@ class Dog {
         this.barkCooldown = 0;
         this.facingLeft = false;
         this.isMoving = false;
+        this.herdTarget = null; // Animal que le chien raccompagne au poulailler
     }
     update() {
-        const targetX = player.x - 24;
-        const targetY = player.y + 12;
-        const dx = targetX - this.x;
-        const dy = targetY - this.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
+        // Si la cible du berger a été ramassée, expirée ou libérée, le chien revient
+        if (this.herdTarget &&
+            (this.herdTarget.captured || this.herdTarget.removed || !this.herdTarget.herded)) {
+            if (!this.herdTarget.captured && !this.herdTarget.removed) this.herdTarget.herded = false;
+            this.herdTarget = null;
+        }
 
-        if (dist > 6) {
-            this.isMoving = true;
-            this.x += dx * 0.1;
-            this.y += dy * 0.1;
-            if (dx < -0.5) this.facingLeft = true;
-            else if (dx > 0.5) this.facingLeft = false;
+        if (this.herdTarget) {
+            // Mode chien de berger : se placer derrière l'animal, à l'opposé du poulailler
+            const a = this.herdTarget;
+            const coopCx = coop.x + coop.width / 2;
+            const coopCy = coop.y + coop.height / 2;
+            const acx = a.x + a.width / 2;
+            const acy = a.y + a.height / 2;
+            const toCoopX = coopCx - acx;
+            const toCoopY = coopCy - acy;
+            const len = Math.hypot(toCoopX, toCoopY) || 1;
+            const behindX = acx - (toCoopX / len) * 34 - this.width / 2;
+            const behindY = acy - (toCoopY / len) * 34 - this.height / 2;
+            const dx = behindX - this.x;
+            const dy = behindY - this.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist > 2) {
+                const speed = Math.min(dist, 2.1);
+                this.x += dx / dist * speed;
+                this.y += dy / dist * speed;
+                this.isMoving = true;
+                if (dx < -0.5) this.facingLeft = true;
+                else if (dx > 0.5) this.facingLeft = false;
+            } else {
+                this.isMoving = false;
+            }
         } else {
-            this.isMoving = false;
+            // Mode habituel : suit la joueuse
+            const targetX = player.x - 24;
+            const targetY = player.y + 12;
+            const dx = targetX - this.x;
+            const dy = targetY - this.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist > 6) {
+                this.isMoving = true;
+                this.x += dx * 0.1;
+                this.y += dy * 0.1;
+                if (dx < -0.5) this.facingLeft = true;
+                else if (dx > 0.5) this.facingLeft = false;
+            } else {
+                this.isMoving = false;
+            }
         }
 
         if (this.barkCooldown > 0) this.barkCooldown--;
@@ -1516,7 +1824,7 @@ class Dog {
                 const fdy = fox.y - this.y;
                 const fdist = Math.sqrt(fdx * fdx + fdy * fdy);
                 if (fdist < 110 && this.barkCooldown === 0) {
-                    fox.state = 'fleeing';
+                    scareFoxAway(fox);
                     playBarkSound();
                     floatingTexts.push(new FloatingText(this.x, this.y - 20, "WOUF!", "#ffffff"));
                     this.barkCooldown = 120;
@@ -1525,15 +1833,103 @@ class Dog {
         });
     }
     draw() {
-        const bob = this.isMoving ? Math.abs(Math.sin(Date.now() / 90)) * -4 : 0;
+        const t = Date.now() / 90;
+        const bob = this.isMoving ? Math.abs(Math.sin(t)) * -4 : Math.sin(t * 0.4) * 1;
+        const rot = this.isMoving ? Math.sin(t) * 0.07 : 0;
+        const cx = this.x + this.width / 2;
+        const groundY = this.y + this.height - 2;
+
+        ctx.save();
+        // Ground shadow
+        const shadowScale = Math.max(0.7, 1 - Math.max(0, -bob) * 0.04);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+        ctx.beginPath();
+        ctx.ellipse(cx, groundY, (this.width * 0.38) * shadowScale, (this.height * 0.13) * shadowScale, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Friendly guardian aura ring (verte quand le chien est en mode berger)
+        const pulse = 0.22 + Math.sin(t * 0.5) * 0.08;
+        ctx.strokeStyle = this.herdTarget
+            ? `rgba(168, 230, 207, ${pulse + 0.2})`
+            : `rgba(255, 215, 100, ${pulse})`;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(cx, groundY, this.width * 0.56, this.height * 0.2, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Lien visuel entre le chien et l'animal qu'il raccompagne
+        if (this.herdTarget) {
+            const a = this.herdTarget;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(168, 230, 207, 0.65)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath();
+            ctx.moveTo(cx, this.y + this.height / 2);
+            ctx.lineTo(a.x + a.width / 2, a.y + a.height / 2);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // Bark shockwave ring right after barking at a fox
+        if (this.barkCooldown > 90) {
+            const p = Math.max(0, Math.min(1, (120 - this.barkCooldown) / 30));
+            ctx.strokeStyle = `rgba(255, 255, 255, ${(1 - p) * 0.8})`;
+            ctx.lineWidth = 2.5 * (1 - p);
+            ctx.beginPath();
+            ctx.arc(cx, this.y + this.height / 2 + bob, 16 + p * 68, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+
         if (dogImg.complete && dogImg.naturalWidth !== 0) {
-            safeDrawAnimatedImage(dogImg, this.x, this.y + bob, this.width, this.height, this.facingLeft);
+            safeDrawAnimatedImage(dogImg, this.x, this.y + bob, this.width, this.height, this.facingLeft, rot, 1, 1);
         } else {
             ctx.fillStyle = '#8B4513';
             ctx.beginPath();
             ctx.arc(this.x + 16, this.y + 16 + bob, 12, 0, Math.PI * 2);
             ctx.fill();
         }
+        ctx.restore();
+    }
+}
+
+// Whistle: send the dog to herd the nearest wild animal to the coop (or recall it)
+const DOG_HERD_RANGE = 700;
+function whistleDog() {
+    if (!dog || !isPlaying || isPaused || isCountingDown || gameWon) return;
+
+    if (dog.herdTarget) {
+        // Rappeler le chien : l'animal est libéré
+        const target = dog.herdTarget;
+        if (!target.captured && !target.removed) target.herded = false;
+        dog.herdTarget = null;
+        floatingTexts.push(new FloatingText(dog.x, dog.y - 16, "Reviens !", "#ffffff"));
+        return;
+    }
+
+    // Choisir l'animal sauvage le plus proche (non capturé, non porté, non déjà conduit)
+    let best = null;
+    let bestDist = Infinity;
+    const dogCx = dog.x + dog.width / 2;
+    const dogCy = dog.y + dog.height / 2;
+    for (const a of animals) {
+        if (a.captured || a.carried || a.herded || a.removed) continue;
+        const d = Math.hypot((a.x + a.width / 2) - dogCx, (a.y + a.height / 2) - dogCy);
+        if (d < bestDist) {
+            bestDist = d;
+            best = a;
+        }
+    }
+
+    if (best && bestDist <= DOG_HERD_RANGE) {
+        best.herded = true;
+        best.fleeing = false;
+        best.alertTimer = 0;
+        dog.herdTarget = best;
+        playBarkSound();
+        floatingTexts.push(new FloatingText(dog.x, dog.y - 16, "🐕 Au poulailler !", "#a8e6cf"));
+    } else {
+        floatingTexts.push(new FloatingText(dog.x, dog.y - 16, "Trop loin...", "#ffffff"));
     }
 }
 
@@ -1687,6 +2083,7 @@ function resetGame(shouldStart = true) {
     pauseStartTime = 0;
     particles = [];
     foxes = [];
+    carriedAnimal = null;
     floatingTexts = [];
     footprints = [];
     dustParticles = [];
@@ -1745,8 +2142,12 @@ function togglePause() {
 // Input handling
 window.addEventListener('keydown', (e) => {
     keys[e.code] = true;
+    const isTyping = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
     if (e.code === 'KeyP' || e.code === 'Escape') {
         togglePause();
+    } else if ((e.code === 'KeyE' || e.code === 'Space') && !isTyping) {
+        if (isPlaying && !isPaused) e.preventDefault();
+        if (!e.repeat) whistleDog();
     }
 });
 window.addEventListener('keyup', (e) => {
@@ -1775,6 +2176,7 @@ function safeDrawAnimatedImage(img, x, y, w, h, flipX = false, rotation = 0, sca
 }
 
 // Gamepad Support
+let gamepadWhistleWasPressed = false;
 function handleGamepad() {
     const gamepads = navigator.getGamepads();
     const gp = gamepads[0];
@@ -1793,6 +2195,82 @@ function handleGamepad() {
         if (!isPlaying && !gameWon) startGame();
         else if (gameWon) startCountdown();
     }
+
+    // Bouton B / X : sifflet pour envoyer le chien chercher un animal (sur front montant)
+    const whistlePressed = (gp.buttons[1] && gp.buttons[1].pressed) || (gp.buttons[2] && gp.buttons[2].pressed);
+    if (whistlePressed && !gamepadWhistleWasPressed) whistleDog();
+    gamepadWhistleWasPressed = !!whistlePressed;
+}
+
+// --- Touch controls (virtual joystick + pause button) ---
+const joystickEl = document.getElementById('joystick');
+const joystickKnobEl = document.getElementById('joystick-knob');
+const touchPauseBtnEl = document.getElementById('touch-pause-btn');
+const touchVector = { x: 0, y: 0, active: false, id: null };
+
+if (window.matchMedia && (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window)) {
+    document.body.classList.add('touch-device');
+}
+// Filet de sécurité : afficher les contrôles tactiles dès le premier toucher réel
+window.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') document.body.classList.add('touch-device');
+}, { passive: true });
+
+if (joystickEl && joystickKnobEl) {
+    const JOYSTICK_RADIUS = 36; // px, doit rester cohérent avec la taille du knob en CSS
+    const JOYSTICK_DEAD_ZONE = 0.18;
+
+    function setKnobOffset(dx, dy) {
+        joystickKnobEl.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+    }
+
+    function updateTouchVector(e) {
+        const rect = joystickEl.getBoundingClientRect();
+        let dx = e.clientX - (rect.left + rect.width / 2);
+        let dy = e.clientY - (rect.top + rect.height / 2);
+        const len = Math.hypot(dx, dy);
+        if (len > JOYSTICK_RADIUS) {
+            dx = dx / len * JOYSTICK_RADIUS;
+            dy = dy / len * JOYSTICK_RADIUS;
+        }
+        touchVector.x = dx / JOYSTICK_RADIUS;
+        touchVector.y = dy / JOYSTICK_RADIUS;
+        touchVector.active = Math.hypot(touchVector.x, touchVector.y) > JOYSTICK_DEAD_ZONE;
+        setKnobOffset(dx, dy);
+    }
+
+    function resetTouchVector() {
+        touchVector.x = 0;
+        touchVector.y = 0;
+        touchVector.active = false;
+        touchVector.id = null;
+        setKnobOffset(0, 0);
+    }
+
+    joystickEl.addEventListener('pointerdown', (e) => {
+        if (touchVector.id !== null) return;
+        touchVector.id = e.pointerId;
+        try { joystickEl.setPointerCapture(e.pointerId); } catch (err) { /* capture optionnelle */ }
+        updateTouchVector(e);
+        e.preventDefault();
+    });
+    joystickEl.addEventListener('pointermove', (e) => {
+        if (e.pointerId === touchVector.id) updateTouchVector(e);
+    });
+    joystickEl.addEventListener('pointerup', (e) => {
+        if (e.pointerId === touchVector.id) resetTouchVector();
+    });
+    joystickEl.addEventListener('pointercancel', (e) => {
+        if (e.pointerId === touchVector.id) resetTouchVector();
+    });
+}
+
+if (touchPauseBtnEl) {
+    touchPauseBtnEl.addEventListener('click', () => togglePause());
+}
+const touchWhistleBtnEl = document.getElementById('touch-whistle-btn');
+if (touchWhistleBtnEl) {
+    touchWhistleBtnEl.addEventListener('click', () => whistleDog());
 }
 
 function updateCamera() {
@@ -1890,13 +2368,28 @@ function update() {
     if (left) moveX -= 1;
     if (right) moveX += 1;
 
+    // Virtual joystick tactile (analogique, avec zone morte)
+    let usingTouchJoystick = false;
+    if (moveX === 0 && moveY === 0 && touchVector.active) {
+        const mag = Math.hypot(touchVector.x, touchVector.y);
+        if (mag > 0.18) {
+            const factor = Math.min(1, (mag - 0.18) / 0.82);
+            moveX = touchVector.x / mag * factor;
+            moveY = touchVector.y / mag * factor;
+            usingTouchJoystick = true;
+        }
+    }
+
     player.isMoving = (moveX !== 0 || moveY !== 0);
 
-    if (moveX !== 0 && moveY !== 0) {
+    if (moveX !== 0 && moveY !== 0 && !usingTouchJoystick) {
         const inv = 1 / Math.SQRT2;
         moveX *= inv;
         moveY *= inv;
     }
+
+    // Porter un animal ralentit légèrement la course (le renard menace le poulailler)
+    const carrySpeedFactor = carriedAnimal ? 0.82 : 1;
 
     if (player.isMoving) {
         player.walkTimer += 0.25;
@@ -1918,11 +2411,11 @@ function update() {
             ));
         }
 
-        const nextX = player.x + moveX * player.speed;
+        const nextX = player.x + moveX * player.speed * carrySpeedFactor;
         if (!collidesWithEnvironment(nextX, player.y, player.width, player.height)) {
             player.x = nextX;
         }
-        const nextY = player.y + moveY * player.speed;
+        const nextY = player.y + moveY * player.speed * carrySpeedFactor;
         if (!collidesWithEnvironment(player.x, nextY, player.width, player.height)) {
             player.y = nextY;
         }
@@ -1957,7 +2450,15 @@ function update() {
         }
     }
 
-    // Animals update & capture
+    // Deposit: reaching the coop with a carried animal scores its points
+    if (carriedAnimal &&
+        rectsOverlap(player.x, player.y, player.width, player.height, coop.x, coop.y, coop.width, coop.height)) {
+        const animal = carriedAnimal;
+        carriedAnimal = null;
+        deliverAnimalToCoop(animal, 'player');
+    }
+
+    // Animals update & pickup (the player carries one animal, the dog can herd another)
     for (let i = animals.length - 1; i >= 0; i--) {
         const animal = animals[i];
         animal.update();
@@ -1968,33 +2469,21 @@ function update() {
         }
 
         const hitboxMargin = (animal.type === 'golden') ? 56 : 42;
-        if (!animal.captured &&
+        if (!animal.captured && !animal.carried && !carriedAnimal &&
             rectsOverlap(player.x, player.y, player.width, player.height, animal.x, animal.y, hitboxMargin, hitboxMargin)) {
 
-            animal.captured = true;
-            animal.x = coop.x + 20 + Math.random() * (coop.width - 40);
-            animal.y = coop.y + 20 + Math.random() * (coop.height - 40);
-            animal.dx = (Math.random() - 0.5) * 0.5;
-            animal.dy = (Math.random() - 0.5) * 0.5;
-
-            score += animal.points;
-            const pts = "+" + animal.points;
-            floatingTexts.push(new FloatingText(player.x, player.y - 10, pts, "#FFD700"));
-            spawnCaptureParticles(player.x + player.width / 2, player.y + player.height / 2);
-            playCaptureSound();
+            // Si le chien conduisait cet animal, il est libéré et revient vers la joueuse
+            if (animal.herded) {
+                animal.herded = false;
+                if (dog && dog.herdTarget === animal) dog.herdTarget = null;
+            }
+            animal.carried = true;
+            animal.fleeing = false;
+            animal.alertTimer = 0;
+            carriedAnimal = animal;
+            floatingTexts.push(new FloatingText(player.x, player.y - 14, "Au poulailler !", "#ffffff"));
             if (animal.type === 'chicken' || animal.type === 'golden') {
                 playChickenSound();
-            }
-
-            if (score >= targetScore && !gameWon) {
-                gameWon = true;
-                for (let j = 0; j < 20; j++) {
-                    setTimeout(spawnFirework, Math.random() * 2000);
-                }
-                setTimeout(() => {
-                    saveHighScore();
-                    showVictoryScreen();
-                }, 2000);
             }
         }
     }
@@ -2184,7 +2673,7 @@ function draw() {
     });
 
     animals.forEach(animal => {
-        if (animal.captured) return;
+        if (animal.captured || animal.carried) return;
         renderables.push({
             sortY: animal.y + 44,
             drawFn: () => {
@@ -2241,6 +2730,15 @@ function draw() {
             }
         }
     });
+
+    // Carried animal drawn just after the player, held above her head
+    if (carriedAnimal) {
+        const heldAnimal = carriedAnimal;
+        renderables.push({
+            sortY: player.y + player.height + 2,
+            drawFn: () => heldAnimal.draw()
+        });
+    }
 
     renderables.sort((a, b) => a.sortY - b.sortY);
     renderables.forEach(item => item.drawFn());

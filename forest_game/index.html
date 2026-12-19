@@ -21,7 +21,10 @@
                 <button onclick="startGame()">Commencer l'aventure 🌲</button>
                 <p style="font-size: 0.8em; margin-top: 20px; opacity: 0.7; line-height: 1.5;">
                     🐇 Lapin = 1 | 🐔 Poule = 2 | 🌟 Or = 10 !<br>
-                    Objectif : 30 points | Flèches ou ZQSD / WASD | 🎮 Manette OK<br>
+                    Attrapez un animal, puis rapportez-le au poulailler pour marquer !<br>
+                    Sifflez votre chien (<strong>E</strong> / <strong>Espace</strong> / 🐕) pour qu'il en ramène un aussi.<br>
+                    Faire fuir un renard rapporte <strong>+1 point</strong> !<br>
+                    Objectif : 30 points | Flèches, ZQSD / WASD, 🎮 manette ou 📱 joystick tactile<br>
                     Touche <strong>P</strong> ou <strong>Échap</strong> = Pause | <strong>Entrée</strong> = Valider
                 </p>
             </div>
@@ -68,7 +71,12 @@
                 <button onclick="startCountdown()" class="hud-btn btn-reset">Recommencer 🔄</button>
             </div>
         </div>
-        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        <div id="canvas-wrapper">
+            <canvas id="gameCanvas" width="800" height="600"></canvas>
+            <div id="joystick" aria-hidden="true"><div id="joystick-knob"></div></div>
+            <button id="touch-whistle-btn" type="button" aria-label="Siffler le chien">🐕</button>
+            <button id="touch-pause-btn" type="button" aria-label="Pause">⏸</button>
+        </div>
     </div>
     <script src="game.js"></script>
 </body>
