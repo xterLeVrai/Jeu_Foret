@@ -13,25 +13,120 @@ const camera = {
     y: 0
 };
 
-// Assets
+// Assets (décor de la clairière + planches de sprites pixel-art animées)
 const bgImg = new Image(); // Central clearing (house + coop + paths)
-bgImg.src = 'background.png';
-const chickenImg = new Image();
-chickenImg.src = 'chicken.png';
-const girlImg = new Image();
-girlImg.src = 'girl.png';
-const animalImg = new Image();
-animalImg.src = 'animal.png';
-const foxImg = new Image();
-foxImg.src = 'fox-4.png';
-const goldenImg = new Image();
-goldenImg.src = 'pouleor.png';
-const dogImg = new Image();
-dogImg.src = 'dog.png';
+bgImg.src = 'assets/background.webp';
+
+const SPRITE_SHEETS = {
+    girl: { src: 'sprites/girl.png', frameSize: 24 },
+    dog: { src: 'sprites/dog.png', frameSize: 16 },
+    fox: { src: 'sprites/fox.png', frameSize: 24 },
+    rabbit: { src: 'sprites/rabbit.png', frameSize: 24 },
+    chicken: { src: 'sprites/chicken.png', frameSize: 24 },
+    golden: { src: 'sprites/golden.png', frameSize: 24 }
+};
+const SPRITE_ANIMS = {
+    girl: {
+        idle: { start: 0, frames: 2, fps: 2.2 },
+        walk: { start: 2, frames: 4, fps: 10 },
+        carryWalk: { start: 6, frames: 4, fps: 10 },
+        carryIdle: { start: 10, frames: 2, fps: 2.2 }
+    },
+    dog: {
+        idle: { start: 0, frames: 2, fps: 2.5 },
+        run: { start: 2, frames: 4, fps: 12 },
+        bark: { start: 6, frames: 2, fps: 6 }
+    },
+    fox: {
+        hunt: { start: 0, frames: 4, fps: 5.5 },
+        flee: { start: 4, frames: 4, fps: 13 }
+    },
+    rabbit: {
+        idle: { start: 0, frames: 2, fps: 1.8 },
+        hop: { start: 2, frames: 4, fps: 9 }
+    },
+    chicken: {
+        peck: { start: 0, frames: 4, fps: 3.5 },
+        run: { start: 4, frames: 4, fps: 11 }
+    },
+    golden: {
+        peck: { start: 0, frames: 4, fps: 3.5 },
+        run: { start: 4, frames: 4, fps: 11 }
+    }
+};
+const spriteImgs = {};
+for (const [name, def] of Object.entries(SPRITE_SHEETS)) {
+    const img = new Image();
+    img.src = def.src;
+    spriteImgs[name] = img;
+}
+
+// Préchargement : le bouton de démarrage reste désactivé tant que les assets ne sont pas prêts
+let assetsReady = false;
+function imageReady(img) {
+    if (img.complete && img.naturalWidth !== 0) return Promise.resolve();
+    return new Promise(resolve => {
+        img.addEventListener('load', resolve, { once: true });
+        img.addEventListener('error', resolve, { once: true });
+    });
+}
+const assetsPromise = Promise.all([bgImg, ...Object.values(spriteImgs)].map(imageReady)).then(() => {
+    assetsReady = true;
+    const startBtn = document.getElementById('start-btn');
+    if (startBtn) {
+        startBtn.disabled = false;
+        startBtn.textContent = "Commencer l'aventure 🌲";
+    }
+});
 
 const dogBarkAudio = new Audio('dog_bark.wav');
 const chickenAudio = new Audio('poule.wav');
 chickenAudio.volume = 0.35;
+
+// Résolution HiDPI : on garde un repère logique 800x600 et un facteur entier (1x ou 2x)
+// pour des pixels nets, sans flou d'étirement.
+let renderDpr = 0;
+function setupCanvasResolution() {
+    const dpr = (window.devicePixelRatio || 1) >= 1.5 ? 2 : 1;
+    if (renderDpr === dpr && canvas.width === SCREEN_WIDTH * dpr) return;
+    renderDpr = dpr;
+    canvas.width = SCREEN_WIDTH * dpr;
+    canvas.height = SCREEN_HEIGHT * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+}
+setupCanvasResolution();
+window.addEventListener('resize', setupCanvasResolution);
+
+// Dessine une frame d'une planche de sprites, alignée sur la grille de pixels.
+// frameIndex (optionnel) force une frame précise dans l'animation.
+function drawSprite(name, animName, x, y, w, h, flipX = false, timeSec, frameIndex = null) {
+    const img = spriteImgs[name];
+    const meta = SPRITE_SHEETS[name];
+    const anims = SPRITE_ANIMS[name];
+    if (!img || !img.complete || img.naturalWidth === 0 || !meta || !anims) {
+        ctx.fillStyle = 'rgba(90, 70, 55, 0.6)';
+        ctx.fillRect(Math.round(x), Math.round(y), w, h);
+        return;
+    }
+    const anim = anims[animName] || anims[Object.keys(anims)[0]];
+    let frame;
+    if (frameIndex !== null && frameIndex !== undefined) {
+        frame = anim.start + Math.max(0, Math.min(anim.frames - 1, frameIndex));
+    } else {
+        const t = (timeSec === undefined || timeSec === null) ? (performance.now() / 1000) : timeSec;
+        frame = anim.start + (((Math.floor(t * anim.fps) % anim.frames) + anim.frames) % anim.frames);
+    }
+    const fs = meta.frameSize;
+    const dstX = Math.round(x);
+    const dstY = Math.round(y);
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(dstX + w / 2, dstY + h / 2);
+    if (flipX) ctx.scale(-1, 1);
+    ctx.drawImage(img, frame * fs, 0, fs, fs, -w / 2, -h / 2, w, h);
+    ctx.restore();
+}
 
 // Game state
 let keys = {};
@@ -52,7 +147,7 @@ const player = {
     stepTimer: 0
 };
 
-// Central clearing (background.png placed centrally so coop is well protected from all map edges)
+// Central clearing (background.webp placed centrally so coop is well protected from all map edges)
 const clearing = {
     x: 400,
     y: 220,
@@ -60,7 +155,7 @@ const clearing = {
     height: 600
 };
 
-// Landmarks calibrated to background.png inside clearing
+// Landmarks calibrated to background.webp inside clearing
 const house = {
     x: clearing.x + 175,
     y: clearing.y + 87,
@@ -168,7 +263,7 @@ function collidesWithEnvironment(x, y, w, h, ignoreRiver = false) {
         return true;
     }
 
-    // House collision (solid base of the house in background.png)
+    // House collision (solid base of the house in background.webp)
     if (rectsOverlap(x + 6, y + h * 0.5, w - 12, h * 0.45, house.x + 10, house.y + 40, house.width - 20, house.height - 50)) {
         return true;
     }
@@ -195,7 +290,7 @@ function collidesWithEnvironment(x, y, w, h, ignoreRiver = false) {
 }
 
 function isNearExtendedPath(x, y, w, h) {
-    // Keep clear of the south and east paths extending out of background.png
+    // Keep clear of the south and east paths extending out of background.webp
     const cx = x + w / 2;
     const cy = y + h / 2;
     // South path corridor (from clearing south exit down to west bridge & southern woods)
@@ -270,7 +365,7 @@ function generateObstacles() {
 }
 
 function drawMushroomCluster(mx, my) {
-    // 2 small red-capped mushrooms with white spots matching background.png
+    // 2 small red-capped mushrooms with white spots matching background.webp
     const caps = [
         { dx: 0, dy: 0, r: 4.5 },
         { dx: 7, dy: 2, r: 3.5 }
@@ -347,7 +442,7 @@ function drawSingleObstacle(obs, time) {
         ctx.fillStyle = '#4e2e19';
             ctx.fillRect(cx + 2, baseY - 25, 4, 19);
 
-            // 3 tiered pine layers matching background.png style
+            // 3 tiered pine layers matching background.webp style
             const sway = Math.sin(time * 1.4 + obs.swayOffset) * 2.2;
             drawPineTier(cx, obs.y + 34, 28, 30, sway * 0.4);
             drawPineTier(cx, obs.y + 18, 22, 26, sway * 0.7);
@@ -397,7 +492,7 @@ function drawSingleObstacle(obs, time) {
             ctx.closePath();
             ctx.fill();
 
-            // Moss cap matching background.png rocks
+            // Moss cap matching background.webp rocks
             ctx.fillStyle = '#3b8c38';
             ctx.beginPath();
             ctx.ellipse(obs.x + 24, obs.y + 9, 11, 4.5, -0.1, 0, Math.PI * 2);
@@ -570,7 +665,7 @@ function drawFoliage() {
 }
 
 function drawWorldTerrain() {
-    // Rich forest meadow background matching background.png palette
+    // Rich forest meadow background matching background.webp palette
     const bgGrad = ctx.createRadialGradient(
         clearing.x + clearing.width / 2, clearing.y + clearing.height / 2, 300,
         WORLD_WIDTH / 2, WORLD_HEIGHT / 2, 1100
@@ -594,19 +689,19 @@ function drawWorldTerrain() {
     }
     ctx.restore();
 
-    // Extended dirt paths connecting background.png exits to the bridges & southern woods
+    // Extended dirt paths connecting background.webp exits to the bridges & southern woods
     ctx.save();
     ctx.strokeStyle = '#8b5e3c';
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.lineWidth = 48;
     ctx.beginPath();
-    // South exit from background.png -> West Bridge -> South forest
+    // South exit from background.webp -> West Bridge -> South forest
     ctx.moveTo(clearing.x + 158, clearing.y + clearing.height - 25);
     ctx.quadraticCurveTo(555, clearing.y + clearing.height + 65, bridges[0].x + bridges[0].width / 2, river.y);
     ctx.moveTo(bridges[0].x + bridges[0].width / 2, river.y + river.height);
     ctx.quadraticCurveTo(530, river.y + river.height + 70, 420, 1150);
-    // East exit from background.png -> East Bridge -> South-East forest
+    // East exit from background.webp -> East Bridge -> South-East forest
     ctx.moveTo(clearing.x + clearing.width - 25, clearing.y + 372);
     ctx.quadraticCurveTo(1235, clearing.y + 455, bridges[1].x + bridges[1].width / 2, river.y);
     ctx.moveTo(bridges[1].x + bridges[1].width / 2, river.y + river.height);
@@ -619,11 +714,15 @@ function drawWorldTerrain() {
     ctx.stroke();
     ctx.restore();
 
-    // Central clearing (background.png with house & coop)
+    // Central clearing (background.webp with house & coop)
     if (bgImg && bgImg.complete && bgImg.naturalWidth !== 0) {
+        // Le décor est un raster lissé (suréchantillonné en 1600x1200) : lissage uniquement pour lui
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(bgImg, clearing.x, clearing.y, clearing.width, clearing.height);
+        ctx.imageSmoothingEnabled = false;
 
-        // Soft feathered edge blend so background.png integrates seamlessly into the forest
+        // Soft feathered edge blend so background.webp integrates seamlessly into the forest
         const feather = 48;
         ctx.save();
         // Top fade
@@ -1101,7 +1200,7 @@ class FloatingText {
         ctx.save();
         ctx.globalAlpha = Math.max(0, this.life / 60);
         ctx.fillStyle = this.color;
-        ctx.font = 'bold 20px Outfit';
+        ctx.font = "bold 20px Outfit, sans-serif";
         ctx.fillText(this.text, this.x, this.y);
         ctx.restore();
     }
@@ -1289,7 +1388,7 @@ class Animal {
         // The golden timer is paused while carried, to reward a successful catch.
         if (this.carried) {
             const targetX = player.x + player.width / 2 - this.width / 2;
-            const targetY = player.y - this.height + 6;
+            const targetY = player.y - this.height - 2;
             this.x += (targetX - this.x) * 0.35;
             this.y += (targetY - this.y) * 0.35;
             this.dx = player.facingLeft ? -1 : 1;
@@ -1407,50 +1506,41 @@ class Animal {
     }
 
     draw() {
-        let img = animalImg;
-        if (this.type === 'chicken') img = chickenImg;
-        if (this.type === 'golden') img = goldenImg;
+        const spriteName = this.type === 'rabbit' ? 'rabbit' : (this.type === 'golden' ? 'golden' : 'chicken');
+        const isBird = this.type !== 'rabbit';
+        const size = this.captured ? 24 : 48;
+        const t = performance.now() / 1000 + this.animPhase;
+        const flipX = this.carried ? player.facingLeft : this.dx < 0;
 
-        const size = this.carried ? 40 : (this.captured ? 32 : 48);
-        const t = Date.now() / 1000 + this.animPhase;
-        const flipX = this.dx < 0;
-
+        let animName = 'idle';
+        let frameIndex = null;
         let offsetY = 0;
-        let rot = 0;
-        let scaleX = 1;
-        let scaleY = 1;
 
         if (this.carried) {
-            // Wiggling in the player's arms
-            offsetY = -2 + Math.sin(t * 4) * 1.5;
-            rot = Math.sin(t * 4) * 0.08;
-        } else if (!this.captured) {
-            if (this.type === 'rabbit') {
-                // Hopping cycle
-                const hop = Math.abs(Math.sin(t * (this.fleeing ? 9 : 4.5)));
-                offsetY = -hop * (this.fleeing ? 10 : 6);
-                scaleY = 0.9 + hop * 0.2;
-                scaleX = 1.1 - hop * 0.15;
-            } else {
-                // Chicken pecking / fluttering
-                if (this.fleeing) {
-                    offsetY = Math.sin(t * 14) * 4;
-                    rot = Math.sin(t * 14) * 0.14;
-                } else {
-                    const peck = Math.sin(t * 3);
-                    if (peck > 0.7) {
-                        rot = (flipX ? -1 : 1) * 0.25;
-                        offsetY = 3;
-                    } else {
-                        offsetY = Math.sin(t * 6) * 2;
-                    }
-                }
-            }
+            // Se débat doucement au-dessus de la tête de la joueuse
+            animName = isBird ? 'peck' : 'idle';
+            offsetY = Math.sin(t * 9) > 0 ? -2 : 0;
+        } else if (this.captured) {
+            animName = isBird ? 'peck' : 'idle';
+        } else if (!isBird) {
+            // Lapin : cycle de saut (crouch -> impulsion -> sommet -> retombée)
+            const cycleSpeed = this.fleeing ? 2.9 : 1.5;
+            const phase = ((t * cycleSpeed) % 1 + 1) % 1;
+            const hop = Math.sin(phase * Math.PI);
+            offsetY = -hop * (this.fleeing ? 10 : 6);
+            frameIndex = Math.min(3, Math.floor(phase * 4));
+            animName = 'hop';
+        } else if (this.fleeing || this.herded) {
+            animName = 'run';
+        } else {
+            animName = 'peck';
         }
 
         ctx.save();
-        const cx = this.x + size / 2;
-        const groundY = this.y + size - 3;
+        const drawX = Math.round(this.x + (this.width - size) / 2);
+        const drawY = Math.round(this.y + (this.height - size) / 2 + offsetY);
+        const cx = drawX + size / 2;
+        const groundY = this.y + this.height - 2;
 
         // Grounded shadow that shrinks when jumping/hopping (none while carried)
         if (!this.carried) {
@@ -1458,13 +1548,13 @@ class Animal {
             const shadowScale = Math.max(0.55, 1 - jumpHeight * 0.035);
             ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
             ctx.beginPath();
-            ctx.ellipse(cx, groundY, (size * 0.34) * shadowScale, (size * 0.12) * shadowScale, 0, 0, Math.PI * 2);
+            ctx.ellipse(cx, groundY, (size * 0.32) * shadowScale, (size * 0.11) * shadowScale, 0, 0, Math.PI * 2);
             ctx.fill();
         }
 
         // Golden Chicken rotating halo rays + orbiting sparkles
         if (this.type === 'golden' && !this.captured && !this.carried) {
-            const haloY = this.y + size / 2 + offsetY;
+            const haloY = drawY + size / 2;
             ctx.save();
             ctx.translate(cx, haloY);
             ctx.rotate(t * 1.4);
@@ -1483,8 +1573,7 @@ class Animal {
             }
             ctx.restore();
 
-            const glow = 16 + Math.sin(t * 6) * 8;
-            ctx.shadowBlur = glow;
+            ctx.shadowBlur = 14 + Math.sin(t * 6) * 6;
             ctx.shadowColor = '#ffd700';
         }
 
@@ -1496,7 +1585,7 @@ class Animal {
             ctx.lineCap = 'round';
             const dir = flipX ? 1 : -1;
             const trailX = cx + dir * (size * 0.38);
-            const trailY = this.y + size * 0.62 + offsetY;
+            const trailY = drawY + size * 0.62;
             for (let i = 0; i < 2; i++) {
                 const len = 6 + ((Math.sin(t * 20 + i * 2) + 1) * 4);
                 ctx.beginPath();
@@ -1507,18 +1596,17 @@ class Animal {
             ctx.restore();
         }
 
-        safeDrawAnimatedImage(img, this.x, this.y + offsetY, size, size, flipX, rot, scaleX, scaleY);
+        drawSprite(spriteName, animName, drawX, drawY, size, size, flipX, t, frameIndex);
 
         // Orbiting golden star for Golden Chicken
         if (this.type === 'golden' && !this.captured && !this.carried) {
             ctx.save();
-            ctx.shadowBlur = 8;
-            ctx.shadowColor = '#fff3a0';
+            ctx.shadowBlur = 0;
             ctx.fillStyle = '#fff8c4';
             for (let i = 0; i < 2; i++) {
                 const a = t * 3.5 + i * Math.PI;
                 const sx = cx + Math.cos(a) * (size * 0.45);
-                const sy = this.y + size * 0.25 + offsetY + Math.sin(a * 1.5) * 6;
+                const sy = drawY + size * 0.25 + Math.sin(a * 1.5) * 6;
                 const sr = 2.5 + Math.sin(t * 10 + i) * 1;
                 ctx.beginPath();
                 ctx.arc(sx, sy, sr, 0, Math.PI * 2);
@@ -1530,8 +1618,8 @@ class Animal {
         // Micro-reaction bubble ('!') when startled by the player
         if (!this.captured && !this.carried && this.alertTimer > 0) {
             const floatY = (36 - this.alertTimer) * 0.25;
-            const bx = this.x + size / 2;
-            const by = this.y - 10 - floatY;
+            const bx = cx;
+            const by = drawY - 8 - floatY;
             ctx.globalAlpha = Math.min(1, this.alertTimer / 10);
             ctx.fillStyle = '#ff4757';
             ctx.strokeStyle = '#ffffff';
@@ -1542,7 +1630,7 @@ class Animal {
             ctx.stroke();
 
             ctx.fillStyle = '#ffffff';
-            ctx.font = 'bold 13px Outfit';
+            ctx.font = "bold 13px Outfit, sans-serif";
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText('!', bx, by + 0.5);
@@ -1632,30 +1720,29 @@ class Fox {
     }
 
     draw() {
-        const t = Date.now() / 120;
+        const t = performance.now() / 1000;
         const isFleeing = this.state === 'fleeing';
-        const bob = Math.sin(isFleeing ? t * 1.5 : t) * (isFleeing ? 5 : 4);
-        const rot = Math.sin(isFleeing ? t * 1.5 : t) * (isFleeing ? 0.12 : 0.08);
-        const cx = this.x + this.width / 2;
-        const groundY = this.y + this.height - 2;
+        const drawX = this.x + 1;
+        const drawY = this.y + 2;
+        const cx = drawX + 24;
+        const groundY = this.y + this.height - 3;
 
         ctx.save();
-        // Ground shadow scaling with bob
-        const shadowScale = Math.max(0.65, 1 - Math.max(0, -bob) * 0.03);
+        // Ground shadow
         ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
         ctx.beginPath();
-        ctx.ellipse(cx, groundY, (this.width * 0.42) * shadowScale, (this.height * 0.14) * shadowScale, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, groundY, this.width * 0.4, this.height * 0.13, 0, 0, Math.PI * 2);
         ctx.fill();
 
         // Subtle menacing crimson aura when stalking near the coop
         if (this.state === 'hunting' && this.distToCoop < 300) {
-            const pulse = 0.2 + Math.sin(t * 0.9) * 0.1;
-            const aura = ctx.createRadialGradient(cx, this.y + this.height / 2, 4, cx, this.y + this.height / 2, this.width * 0.72);
+            const pulse = 0.2 + Math.sin(t * 3) * 0.1;
+            const aura = ctx.createRadialGradient(cx, drawY + 26, 4, cx, drawY + 26, this.width * 0.72);
             aura.addColorStop(0, `rgba(255, 45, 45, ${pulse})`);
             aura.addColorStop(1, 'rgba(255, 0, 0, 0)');
             ctx.fillStyle = aura;
             ctx.beginPath();
-            ctx.arc(cx, this.y + this.height / 2, this.width * 0.72, 0, Math.PI * 2);
+            ctx.arc(cx, drawY + 26, this.width * 0.72, 0, Math.PI * 2);
             ctx.fill();
         }
 
@@ -1667,8 +1754,8 @@ class Fox {
             ctx.lineCap = 'round';
             for (let i = 0; i < 3; i++) {
                 const lx = cx + dir * (this.width * 0.48);
-                const ly = this.y + 12 + i * 10 + bob;
-                const len = 8 + ((Math.sin(t * 2 + i) + 1) * 5);
+                const ly = drawY + 14 + i * 9;
+                const len = 8 + ((Math.sin(t * 12 + i) + 1) * 5);
                 ctx.beginPath();
                 ctx.moveTo(lx, ly);
                 ctx.lineTo(lx + dir * len, ly);
@@ -1676,37 +1763,32 @@ class Fox {
             }
         }
 
-        safeDrawAnimatedImage(foxImg, this.x, this.y + bob, this.width, this.height, this.movingLeft, rot, 1.04, 0.96);
+        drawSprite('fox', isFleeing ? 'flee' : 'hunt', drawX, drawY, 48, 48, this.movingLeft, t);
 
         // Animal volé au poulailler : visible dans les pattes du renard qui s'enfuit
         if (this.stolenType) {
-            let stolenImg = animalImg;
-            if (this.stolenType === 'chicken') stolenImg = chickenImg;
-            else if (this.stolenType === 'golden') stolenImg = goldenImg;
-            const ss = 30;
-            const stolenX = this.x + (this.movingLeft ? -ss * 0.55 : this.width - ss * 0.45);
-            const stolenY = this.y + bob - ss * 0.35;
-            safeDrawAnimatedImage(stolenImg, stolenX, stolenY, ss, ss, this.movingLeft, Math.sin(t * 1.5) * 0.12, 1, 1);
+            const stolenSprite = this.stolenType === 'chicken' ? 'chicken' : (this.stolenType === 'golden' ? 'golden' : 'rabbit');
+            const stolenAnim = this.stolenType === 'rabbit' ? 'idle' : 'peck';
+            const ss = 24;
+            const stolenX = drawX + (this.movingLeft ? -8 : 32);
+            const stolenY = drawY + 28 + (Math.sin(t * 16) > 0 ? -1 : 0);
+            drawSprite(stolenSprite, stolenAnim, stolenX, stolenY, ss, ss, this.movingLeft, t);
         }
 
-        // Glowing red eyes with soft flare when hunting near the coop
+        // Œil rouge luisant quand le renard rôde près du poulailler
         if (this.state === 'hunting' && this.distToCoop < 300) {
-            const eyeX = this.x + (this.movingLeft ? 13 : 33);
-            const eyeY = this.y + bob + 16;
-            const eyeDir = this.movingLeft ? 5 : -5;
+            const eyeX = drawX + (this.movingLeft ? 11 : 37);
+            const eyeY = drawY + 22;
             ctx.fillStyle = '#ff2e2e';
-            ctx.shadowBlur = 12;
+            ctx.shadowBlur = 10;
             ctx.shadowColor = '#ff0000';
             ctx.beginPath();
-            ctx.arc(eyeX, eyeY, 2.7, 0, Math.PI * 2);
-            ctx.arc(eyeX + eyeDir, eyeY, 2.7, 0, Math.PI * 2);
+            ctx.arc(eyeX, eyeY, 2.6, 0, Math.PI * 2);
             ctx.fill();
-            // Bright white glint inside each eye
             ctx.shadowBlur = 0;
             ctx.fillStyle = '#ffe6e6';
             ctx.beginPath();
-            ctx.arc(eyeX, eyeY - 0.6, 1, 0, Math.PI * 2);
-            ctx.arc(eyeX + eyeDir, eyeY - 0.6, 1, 0, Math.PI * 2);
+            ctx.arc(eyeX - 0.6, eyeY - 0.8, 0.9, 0, Math.PI * 2);
             ctx.fill();
         }
         ctx.restore();
@@ -1882,22 +1964,19 @@ class Dog {
         });
     }
     draw() {
-        const t = Date.now() / 90;
-        const bob = this.isMoving ? Math.abs(Math.sin(t)) * -4 : Math.sin(t * 0.4) * 1;
-        const rot = this.isMoving ? Math.sin(t) * 0.07 : 0;
+        const t = Date.now() / 1000;
         const cx = this.x + this.width / 2;
         const groundY = this.y + this.height - 2;
 
         ctx.save();
         // Ground shadow
-        const shadowScale = Math.max(0.7, 1 - Math.max(0, -bob) * 0.04);
         ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
         ctx.beginPath();
-        ctx.ellipse(cx, groundY, (this.width * 0.38) * shadowScale, (this.height * 0.13) * shadowScale, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, groundY, this.width * 0.38, this.height * 0.13, 0, 0, Math.PI * 2);
         ctx.fill();
 
         // Friendly guardian aura ring (verte quand le chien est en mode berger)
-        const pulse = 0.22 + Math.sin(t * 0.5) * 0.08;
+        const pulse = 0.22 + Math.sin(t * 3) * 0.08;
         ctx.strokeStyle = this.herdTarget
             ? `rgba(168, 230, 207, ${pulse + 0.2})`
             : `rgba(255, 215, 100, ${pulse})`;
@@ -1926,18 +2005,12 @@ class Dog {
             ctx.strokeStyle = `rgba(255, 255, 255, ${(1 - p) * 0.8})`;
             ctx.lineWidth = 2.5 * (1 - p);
             ctx.beginPath();
-            ctx.arc(cx, this.y + this.height / 2 + bob, 16 + p * 68, 0, Math.PI * 2);
+            ctx.arc(cx, this.y + this.height / 2, 16 + p * 68, 0, Math.PI * 2);
             ctx.stroke();
         }
 
-        if (dogImg.complete && dogImg.naturalWidth !== 0) {
-            safeDrawAnimatedImage(dogImg, this.x, this.y + bob, this.width, this.height, this.facingLeft, rot, 1, 1);
-        } else {
-            ctx.fillStyle = '#8B4513';
-            ctx.beginPath();
-            ctx.arc(this.x + 16, this.y + 16 + bob, 12, 0, Math.PI * 2);
-            ctx.fill();
-        }
+        const dogAnim = this.barkCooldown > 105 ? 'bark' : (this.isMoving ? 'run' : 'idle');
+        drawSprite('dog', dogAnim, this.x, this.y, this.width, this.height, this.facingLeft, t);
         ctx.restore();
     }
 }
@@ -2102,6 +2175,7 @@ function showVictoryScreen() {
 
 // Start Game Logic
 function startGame() {
+    if (!assetsReady) return;
     const input = document.getElementById('player-name-input');
     if (input && input.value.trim() !== "") {
         playerName = input.value.trim();
@@ -2204,27 +2278,6 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
     keys[e.code] = false;
 });
-
-// Helper to safely draw animated images (flip + rotation + squash & stretch)
-function safeDrawAnimatedImage(img, x, y, w, h, flipX = false, rotation = 0, scaleX = 1, scaleY = 1) {
-    if (img && img.complete && img.naturalWidth !== 0) {
-        try {
-            ctx.save();
-            ctx.translate(x + w / 2, y + h / 2);
-            if (rotation !== 0) ctx.rotate(rotation);
-            ctx.scale(flipX ? -scaleX : scaleX, scaleY);
-            ctx.drawImage(img, -w / 2, -h / 2, w, h);
-            ctx.restore();
-        } catch (e) {
-            console.error("Error drawing image:", img.src, e);
-            ctx.fillStyle = 'magenta';
-            ctx.fillRect(x, y, w, h);
-        }
-    } else {
-        ctx.fillStyle = 'rgba(100, 100, 100, 0.5)';
-        ctx.fillRect(x, y, w, h);
-    }
-}
 
 // Gamepad Support
 const gamepadPrev = { a: false, start: false, whistle: false };
@@ -2720,9 +2773,9 @@ function drawOffscreenAlerts() {
 function draw() {
     ctx.clearRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 
-    // --- WORLD SPACE RENDERING (with camera offset) ---
+    // --- WORLD SPACE RENDERING (with camera offset, snapped to pixel grid) ---
     ctx.save();
-    ctx.translate(-camera.x, -camera.y);
+    ctx.translate(-Math.round(camera.x), -Math.round(camera.y));
 
     drawWorldTerrain();
     drawCloudShadows();
@@ -2732,7 +2785,7 @@ function draw() {
     footprints.forEach(fp => fp.draw());
     dustParticles.forEach(dp => dp.draw());
 
-    // Coop glow, captured animals inside coop & Chimney smoke (over background.png clearing)
+    // Coop glow, captured animals inside coop & Chimney smoke (over background.webp clearing)
     drawCoopGlow();
     animals.forEach(animal => {
         if (animal.captured) animal.draw();
@@ -2792,23 +2845,22 @@ function draw() {
         });
     }
 
-    const playerBob = player.isMoving ? Math.abs(Math.sin(player.walkTimer)) * -5 : Math.sin(time * 2.5) * 1.2;
-    const playerRot = player.isMoving ? Math.sin(player.walkTimer) * 0.09 : 0;
-    const playerScaleY = player.isMoving ? 1 + Math.sin(player.walkTimer * 2) * 0.05 : 1 + Math.sin(time * 2.5) * 0.02;
-    const playerScaleX = 2 - playerScaleY;
+    const playerAnim = carriedAnimal
+        ? (player.isMoving ? 'carryWalk' : 'carryIdle')
+        : (player.isMoving ? 'walk' : 'idle');
 
     renderables.push({
         sortY: player.y + player.height,
         drawFn: () => {
-            drawShadow(player.x, player.y + (player.isMoving ? 0 : playerBob * 0.3), player.width, player.height, 0.3);
+            drawShadow(player.x, player.y, player.width, player.height, 0.3);
             if (speedBoostTimer > 0) {
                 ctx.save();
-                ctx.shadowBlur = 16;
-                ctx.shadowColor = 'yellow';
-                safeDrawAnimatedImage(girlImg, player.x, player.y + playerBob, player.width, player.height, player.facingLeft, playerRot, playerScaleX, playerScaleY);
+                ctx.shadowBlur = 14;
+                ctx.shadowColor = 'rgba(255, 225, 80, 0.95)';
+                drawSprite('girl', playerAnim, player.x, player.y, player.width, player.height, player.facingLeft, time);
                 ctx.restore();
             } else {
-                safeDrawAnimatedImage(girlImg, player.x, player.y + playerBob, player.width, player.height, player.facingLeft, playerRot, playerScaleX, playerScaleY);
+                drawSprite('girl', playerAnim, player.x, player.y, player.width, player.height, player.facingLeft, time);
             }
         }
     });
@@ -2849,11 +2901,11 @@ function draw() {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
         ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
         ctx.fillStyle = '#f1c40f';
-        ctx.font = 'bold 48px Outfit';
+        ctx.font = "bold 52px 'Pixelify Sans', Outfit, sans-serif";
         ctx.textAlign = 'center';
         ctx.fillText('PAUSE', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 20);
         ctx.fillStyle = '#ffffff';
-        ctx.font = '20px Outfit';
+        ctx.font = "20px Outfit, sans-serif";
         ctx.fillText('Appuyez sur P ou Échap pour reprendre la partie', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 + 30);
         ctx.textAlign = 'left';
     }
@@ -2862,9 +2914,9 @@ function draw() {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
         ctx.fillRect(0, SCREEN_HEIGHT / 2 - 60, SCREEN_WIDTH, 120);
         ctx.fillStyle = '#FFD700';
-        ctx.font = 'bold 54px Outfit';
+        ctx.font = "bold 46px 'Pixelify Sans', Outfit, sans-serif";
         ctx.textAlign = 'center';
-        ctx.fillText('VICTOIRE ! Bravo ' + playerName, SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 + 18);
+        ctx.fillText('VICTOIRE ! Bravo ' + playerName, SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 + 16, SCREEN_WIDTH - 40);
         ctx.textAlign = 'left';
     }
 
@@ -2872,15 +2924,15 @@ function draw() {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
         ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
         ctx.fillStyle = 'white';
-        ctx.font = 'bold 120px Outfit';
+        ctx.font = "bold 120px 'Pixelify Sans', Outfit, sans-serif";
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(countdown, SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2);
-        ctx.font = 'bold 30px Outfit';
+        ctx.font = "bold 32px 'Pixelify Sans', Outfit, sans-serif";
         ctx.fillText('PRÊT ?', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 100);
-        ctx.font = '20px Outfit';
+        ctx.font = "20px Outfit, sans-serif";
         ctx.fillStyle = '#a8e6cf';
-        ctx.fillText('Explore la forêt et ramène les animaux au poulailler !', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 + 100);
+        ctx.fillText('Explore la forêt et ramène les animaux au poulailler !', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 + 100, SCREEN_WIDTH - 40);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'alphabetic';
     }
@@ -2897,7 +2949,7 @@ function draw() {
         const alpha = Math.min(1, hudMessage.timer / 30);
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.font = 'bold 17px Outfit';
+        ctx.font = "bold 17px Outfit, sans-serif";
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const boxW = Math.min(SCREEN_WIDTH - 24, ctx.measureText(hudMessage.text).width + 36);

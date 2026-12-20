@@ -38,6 +38,15 @@ Attrapez les animaux de la forêt et ramenez-les vite dans le poulailler avant q
 
 ---
 
+## 🎨 Graphismes & assets
+
+* **Kit pixel-art animé** : la joueuse, le chien, le renard, le lapin, la poule et la poule d'or sont dessinés en pixel-art 24×24 (chien 16×16) avec des animations dédiées (marche, course, saut, picorage, fuite...).
+* **Rendu net** : canvas HiDPI (1x/2x), pixels alignés sur la grille, décor de la clairière en WebP 1600×1200, sprites en planches PNG légères.
+* **Hors ligne** : les polices *Outfit* et *Pixelify Sans* (licence SIL OFL, voir `forest_game/assets/fonts/`) sont embarquées dans `style.css`, et tous les assets sont préchargés avant l'activation du bouton de démarrage.
+* Pour régénérer les planches de sprites après modification : `python3 forest_game/tools/generate_sprites.py` (nécessite Pillow).
+
+---
+
 ## 🌐 Déploiement en ligne gratuit (GitHub Pages)
 
 Vous pouvez héberger le jeu gratuitement et y jouer directement en ligne depuis votre navigateur :
