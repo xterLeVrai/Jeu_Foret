@@ -71,6 +71,7 @@ function imageReady(img) {
     });
 }
 const assetsPromise = Promise.all([bgImg, ...Object.values(spriteImgs)].map(imageReady)).then(() => {
+    buildTerrainCache();
     assetsReady = true;
     const startBtn = document.getElementById('start-btn');
     if (startBtn) {
@@ -86,10 +87,14 @@ chickenAudio.volume = 0.35;
 // Résolution HiDPI : on garde un repère logique 800x600 et un facteur entier (1x ou 2x)
 // pour des pixels nets, sans flou d'étirement.
 let renderDpr = 0;
+let terrainCanvas = null; // Cache hors-écran du décor statique
+let terrainDpr = 0;
 function setupCanvasResolution() {
     const dpr = (window.devicePixelRatio || 1) >= 1.5 ? 2 : 1;
     if (renderDpr === dpr && canvas.width === SCREEN_WIDTH * dpr) return;
     renderDpr = dpr;
+    terrainCanvas = null;
+    terrainDpr = 0;
     canvas.width = SCREEN_WIDTH * dpr;
     canvas.height = SCREEN_HEIGHT * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -664,119 +669,170 @@ function drawFoliage() {
     });
 }
 
-function drawWorldTerrain() {
+// --- DÉCOR : cache hors-écran du terrain statique ---
+// Le fond (dégradé, sentiers, clairière, rives et eau au repos) est peint une seule fois
+// dans un canvas hors-écran à la résolution d'affichage, puis recopié par simple blit.
+function buildTerrainCache() {
+    if (!bgImg || !bgImg.complete || bgImg.naturalWidth === 0) return false;
+    const dpr = renderDpr || 1;
+    const cache = document.createElement('canvas');
+    cache.width = WORLD_WIDTH * dpr;
+    cache.height = WORLD_HEIGHT * dpr;
+    const g = cache.getContext('2d');
+    if (!g) return false;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.imageSmoothingEnabled = false;
+    paintStaticTerrain(g);
+    terrainCanvas = cache;
+    terrainDpr = dpr;
+    return true;
+}
+
+function paintStaticTerrain(g) {
     // Rich forest meadow background matching background.webp palette
-    const bgGrad = ctx.createRadialGradient(
+    const bgGrad = g.createRadialGradient(
         clearing.x + clearing.width / 2, clearing.y + clearing.height / 2, 300,
         WORLD_WIDTH / 2, WORLD_HEIGHT / 2, 1100
     );
     bgGrad.addColorStop(0, '#2a6f33');
     bgGrad.addColorStop(0.6, '#21592b');
     bgGrad.addColorStop(1, '#163d1e');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(camera.x, camera.y, SCREEN_WIDTH, SCREEN_HEIGHT);
+    g.fillStyle = bgGrad;
+    g.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
     // Subtle meadow patches outside clearing for organic texture
-    ctx.save();
-    ctx.fillStyle = 'rgba(56, 142, 60, 0.22)';
+    g.save();
+    g.fillStyle = 'rgba(56, 142, 60, 0.22)';
     for (let px = 80; px < WORLD_WIDTH; px += 190) {
         for (let py = 80; py < WORLD_HEIGHT; py += 170) {
             if (rectsOverlap(px, py, 90, 60, clearing.x, clearing.y, clearing.width, clearing.height)) continue;
-            ctx.beginPath();
-            ctx.ellipse(px + ((py * 13) % 40), py + ((px * 7) % 30), 55, 32, 0.2, 0, Math.PI * 2);
-            ctx.fill();
+            g.beginPath();
+            g.ellipse(px + ((py * 13) % 40), py + ((px * 7) % 30), 55, 32, 0.2, 0, Math.PI * 2);
+            g.fill();
         }
     }
-    ctx.restore();
+    g.restore();
 
     // Extended dirt paths connecting background.webp exits to the bridges & southern woods
-    ctx.save();
-    ctx.strokeStyle = '#8b5e3c';
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 48;
-    ctx.beginPath();
+    g.save();
+    g.strokeStyle = '#8b5e3c';
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.lineWidth = 48;
+    g.beginPath();
     // South exit from background.webp -> West Bridge -> South forest
-    ctx.moveTo(clearing.x + 158, clearing.y + clearing.height - 25);
-    ctx.quadraticCurveTo(555, clearing.y + clearing.height + 65, bridges[0].x + bridges[0].width / 2, river.y);
-    ctx.moveTo(bridges[0].x + bridges[0].width / 2, river.y + river.height);
-    ctx.quadraticCurveTo(530, river.y + river.height + 70, 420, 1150);
+    g.moveTo(clearing.x + 158, clearing.y + clearing.height - 25);
+    g.quadraticCurveTo(555, clearing.y + clearing.height + 65, bridges[0].x + bridges[0].width / 2, river.y);
+    g.moveTo(bridges[0].x + bridges[0].width / 2, river.y + river.height);
+    g.quadraticCurveTo(530, river.y + river.height + 70, 420, 1150);
     // East exit from background.webp -> East Bridge -> South-East forest
-    ctx.moveTo(clearing.x + clearing.width - 25, clearing.y + 372);
-    ctx.quadraticCurveTo(1235, clearing.y + 455, bridges[1].x + bridges[1].width / 2, river.y);
-    ctx.moveTo(bridges[1].x + bridges[1].width / 2, river.y + river.height);
-    ctx.quadraticCurveTo(1210, river.y + river.height + 70, 1340, 1150);
-    ctx.stroke();
+    g.moveTo(clearing.x + clearing.width - 25, clearing.y + 372);
+    g.quadraticCurveTo(1235, clearing.y + 455, bridges[1].x + bridges[1].width / 2, river.y);
+    g.moveTo(bridges[1].x + bridges[1].width / 2, river.y + river.height);
+    g.quadraticCurveTo(1210, river.y + river.height + 70, 1340, 1150);
+    g.stroke();
 
     // Lighter inner path highlight
-    ctx.strokeStyle = '#a0724d';
-    ctx.lineWidth = 30;
-    ctx.stroke();
-    ctx.restore();
+    g.strokeStyle = '#a0724d';
+    g.lineWidth = 30;
+    g.stroke();
+    g.restore();
 
     // Central clearing (background.webp with house & coop)
     if (bgImg && bgImg.complete && bgImg.naturalWidth !== 0) {
         // Le décor est un raster lissé (suréchantillonné en 1600x1200) : lissage uniquement pour lui
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(bgImg, clearing.x, clearing.y, clearing.width, clearing.height);
-        ctx.imageSmoothingEnabled = false;
+        g.imageSmoothingEnabled = true;
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(bgImg, clearing.x, clearing.y, clearing.width, clearing.height);
+        g.imageSmoothingEnabled = false;
 
         // Soft feathered edge blend so background.webp integrates seamlessly into the forest
         const feather = 48;
-        ctx.save();
+        g.save();
         // Top fade
-        let gTop = ctx.createLinearGradient(0, clearing.y, 0, clearing.y + feather);
+        let gTop = g.createLinearGradient(0, clearing.y, 0, clearing.y + feather);
         gTop.addColorStop(0, '#225b2b');
         gTop.addColorStop(1, 'rgba(34, 91, 43, 0)');
-        ctx.fillStyle = gTop;
-        ctx.fillRect(clearing.x, clearing.y, clearing.width, feather);
+        g.fillStyle = gTop;
+        g.fillRect(clearing.x, clearing.y, clearing.width, feather);
 
         // Bottom fade (skip around south path exit)
-        let gBot = ctx.createLinearGradient(0, clearing.y + clearing.height - feather, 0, clearing.y + clearing.height);
+        let gBot = g.createLinearGradient(0, clearing.y + clearing.height - feather, 0, clearing.y + clearing.height);
         gBot.addColorStop(0, 'rgba(34, 91, 43, 0)');
         gBot.addColorStop(1, '#235e2c');
-        ctx.fillStyle = gBot;
-        ctx.fillRect(clearing.x, clearing.y + clearing.height - feather, 115, feather);
-        ctx.fillRect(clearing.x + 205, clearing.y + clearing.height - feather, clearing.width - 205, feather);
+        g.fillStyle = gBot;
+        g.fillRect(clearing.x, clearing.y + clearing.height - feather, 115, feather);
+        g.fillRect(clearing.x + 205, clearing.y + clearing.height - feather, clearing.width - 205, feather);
 
         // Left fade
-        let gLeft = ctx.createLinearGradient(clearing.x, 0, clearing.x + feather, 0);
+        let gLeft = g.createLinearGradient(clearing.x, 0, clearing.x + feather, 0);
         gLeft.addColorStop(0, '#225b2b');
         gLeft.addColorStop(1, 'rgba(34, 91, 43, 0)');
-        ctx.fillStyle = gLeft;
-        ctx.fillRect(clearing.x, clearing.y, feather, clearing.height);
+        g.fillStyle = gLeft;
+        g.fillRect(clearing.x, clearing.y, feather, clearing.height);
 
         // Right fade (skip around east path exit)
-        let gRight = ctx.createLinearGradient(clearing.x + clearing.width - feather, 0, clearing.x + clearing.width, 0);
+        let gRight = g.createLinearGradient(clearing.x + clearing.width - feather, 0, clearing.x + clearing.width, 0);
         gRight.addColorStop(0, 'rgba(34, 91, 43, 0)');
         gRight.addColorStop(1, '#235e2c');
-        ctx.fillStyle = gRight;
-        ctx.fillRect(clearing.x + clearing.width - feather, clearing.y, feather, 330);
-        ctx.fillRect(clearing.x + clearing.width - feather, clearing.y + 415, feather, clearing.height - 415);
-        ctx.restore();
+        g.fillStyle = gRight;
+        g.fillRect(clearing.x + clearing.width - feather, clearing.y, feather, 330);
+        g.fillRect(clearing.x + clearing.width - feather, clearing.y + 415, feather, clearing.height - 415);
+        g.restore();
     }
 
-    // Animated River with detailed pixel-art banks, reeds, lilies & wooden bridges
-    const time = Date.now() / 1000;
-    ctx.save();
+    // Assombrissement progressif des bords du monde : profondeur de la lisière
+    const edgeShade = 56;
+    let edgeGrad = g.createLinearGradient(0, 0, 0, edgeShade);
+    edgeGrad.addColorStop(0, 'rgba(6, 21, 12, 0.55)');
+    edgeGrad.addColorStop(1, 'rgba(6, 21, 12, 0)');
+    g.fillStyle = edgeGrad;
+    g.fillRect(0, 0, WORLD_WIDTH, edgeShade);
+
+    edgeGrad = g.createLinearGradient(0, WORLD_HEIGHT - edgeShade, 0, WORLD_HEIGHT);
+    edgeGrad.addColorStop(0, 'rgba(6, 21, 12, 0)');
+    edgeGrad.addColorStop(1, 'rgba(6, 21, 12, 0.6)');
+    g.fillStyle = edgeGrad;
+    g.fillRect(0, WORLD_HEIGHT - edgeShade, WORLD_WIDTH, edgeShade);
+
+    edgeGrad = g.createLinearGradient(0, 0, edgeShade, 0);
+    edgeGrad.addColorStop(0, 'rgba(6, 21, 12, 0.5)');
+    edgeGrad.addColorStop(1, 'rgba(6, 21, 12, 0)');
+    g.fillStyle = edgeGrad;
+    g.fillRect(0, 0, edgeShade, WORLD_HEIGHT);
+
+    edgeGrad = g.createLinearGradient(WORLD_WIDTH - edgeShade, 0, WORLD_WIDTH, 0);
+    edgeGrad.addColorStop(0, 'rgba(6, 21, 12, 0)');
+    edgeGrad.addColorStop(1, 'rgba(6, 21, 12, 0.5)');
+    g.fillStyle = edgeGrad;
+    g.fillRect(WORLD_WIDTH - edgeShade, 0, edgeShade, WORLD_HEIGHT);
+
+    // Animated River: static part cached (earthy banks + water gradient)
+    g.save();
     // Sandy/earthy riverbanks with dark trim
-    ctx.fillStyle = '#5c4b37';
-    ctx.fillRect(0, river.y - 8, WORLD_WIDTH, river.height + 16);
-    ctx.fillStyle = '#9c8562';
-    ctx.fillRect(0, river.y - 5, WORLD_WIDTH, river.height + 10);
+    g.fillStyle = '#5c4b37';
+    g.fillRect(0, river.y - 8, WORLD_WIDTH, river.height + 16);
+    g.fillStyle = '#9c8562';
+    g.fillRect(0, river.y - 5, WORLD_WIDTH, river.height + 10);
 
     // Water gradient
-    const waterGrad = ctx.createLinearGradient(0, river.y, 0, river.y + river.height);
+    const waterGrad = g.createLinearGradient(0, river.y, 0, river.y + river.height);
     waterGrad.addColorStop(0, '#1976d2');
     waterGrad.addColorStop(0.5, '#29b6f6');
     waterGrad.addColorStop(1, '#1565c0');
-    ctx.fillStyle = waterGrad;
-    ctx.fillRect(0, river.y, WORLD_WIDTH, river.height);
+    g.fillStyle = waterGrad;
+    g.fillRect(0, river.y, WORLD_WIDTH, river.height);
 
     // Subtle dark edge under north bank
-    ctx.fillStyle = 'rgba(13, 45, 92, 0.35)';
-    ctx.fillRect(0, river.y, WORLD_WIDTH, 7);
+    g.fillStyle = 'rgba(13, 45, 92, 0.35)';
+    g.fillRect(0, river.y, WORLD_WIDTH, 7);
+    g.restore();
+}
+
+// Éléments animés de la rivière (au-dessus de l'eau en cache)
+function drawRiverLife() {
+    const time = Date.now() / 1000;
+    ctx.save();
 
     // Flowing water ripples
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
@@ -844,8 +900,10 @@ function drawWorldTerrain() {
         ctx.fillRect(reed.x + sway - 1.5, reed.y - 15, 3, 5);
     });
     ctx.restore();
+}
 
-    // Detailed Pixel-Art Wooden Bridges
+// Detailed Pixel-Art Wooden Bridges (par-dessus l'eau animée)
+function drawBridges() {
     bridges.forEach(b => {
         ctx.save();
         // Water shadow beneath bridge
@@ -892,6 +950,35 @@ function drawWorldTerrain() {
         });
         ctx.restore();
     });
+}
+
+function drawWorldTerrain() {
+    if ((!terrainCanvas || terrainDpr !== renderDpr) && bgImg.complete && bgImg.naturalWidth !== 0) {
+        buildTerrainCache();
+    }
+
+    if (terrainCanvas) {
+        // Blit 1:1 de la portion visible du décor statique (pixels alignés, aucun lissage)
+        const sx = Math.max(0, Math.floor(camera.x) - 2);
+        const sy = Math.max(0, Math.floor(camera.y) - 2);
+        const sw = Math.min(WORLD_WIDTH - sx, Math.ceil(SCREEN_WIDTH) + 4);
+        const sh = Math.min(WORLD_HEIGHT - sy, Math.ceil(SCREEN_HEIGHT) + 4);
+        if (sw > 0 && sh > 0) {
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(
+                terrainCanvas,
+                sx * terrainDpr, sy * terrainDpr, sw * terrainDpr, sh * terrainDpr,
+                sx, sy, sw, sh
+            );
+        }
+    } else {
+        // Avant le chargement du décor : fond uni en attendant le cache
+        ctx.fillStyle = '#21592b';
+        ctx.fillRect(camera.x, camera.y, SCREEN_WIDTH, SCREEN_HEIGHT);
+    }
+
+    drawRiverLife();
+    drawBridges();
 }
 
 // Shadow system
@@ -1110,42 +1197,180 @@ function drawCloudShadows() {
     ctx.restore();
 }
 
-// Natural border (hedge around WORLD_WIDTH x WORLD_HEIGHT)
-function drawBorder() {
-    ctx.save();
-    const borderWidth = 14;
-    const startX = Math.max(0, Math.floor(camera.x / 8) * 8);
-    const endX = Math.min(WORLD_WIDTH, camera.x + SCREEN_WIDTH + 8);
-    const startY = Math.max(0, Math.floor(camera.y / 8) * 8);
-    const endY = Math.min(WORLD_HEIGHT, camera.y + SCREEN_HEIGHT + 8);
+// Natural border: haie forestière dense et feuillue autour du monde
+function borderNoise(n) {
+    const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return s - Math.floor(s);
+}
 
-    if (camera.y < 30) {
-        for (let i = startX; i < endX; i += 8) {
-            const topH = borderWidth + Math.sin(i * 0.15) * 3;
-            ctx.fillStyle = `hsl(${120 + Math.sin(i * 0.1) * 10}, 50%, ${25 + Math.sin(i * 0.2) * 5}%)`;
-            ctx.fillRect(i, 0, 8, topH);
+function drawBorder() {
+    const t = Date.now() / 1000;
+    const startX = Math.max(0, Math.floor(camera.x / 4) * 4 - 4);
+    const endX = Math.min(WORLD_WIDTH, camera.x + SCREEN_WIDTH + 8);
+    const startY = Math.max(0, Math.floor(camera.y / 4) * 4 - 4);
+    const endY = Math.min(WORLD_HEIGHT, camera.y + SCREEN_HEIGHT + 8);
+    const viewT = camera.y;
+    const viewB = camera.y + SCREEN_HEIGHT;
+    const viewL = camera.x;
+    const viewR = camera.x + SCREEN_WIDTH;
+
+    ctx.save();
+
+    const drawEdge = (horizontal, from, to, edge, dir, seed) => {
+        for (let p = from; p < to; p += 4) {
+            const n1 = borderNoise(p * 0.23 + seed);
+            const n2 = borderNoise(p * 0.071 + seed + 17.3);
+            const n3 = borderNoise(p * 0.61 + seed + 41.9);
+            const sway = Math.round(Math.sin(t * 1.2 + p * 0.06 + seed) * (0.35 + n3 * 0.5)) * 2;
+
+            const put = (color, depth, thickness, length, shift = 0) => {
+                if (length <= 0) return;
+                let x, y, w, h;
+                if (horizontal) {
+                    x = p + shift;
+                    y = dir > 0 ? edge + depth : edge - depth - length;
+                    w = thickness; h = length;
+                } else {
+                    x = dir > 0 ? edge + depth : edge - depth - length;
+                    y = p + shift;
+                    w = length; h = thickness;
+                }
+                ctx.fillStyle = color;
+                ctx.fillRect(x, y, w, h);
+            };
+
+            const dOuter = 16 + Math.round(n2 * 9); // 16..25 px d'épaisseur
+            const dMid = Math.max(8, dOuter - 4 - Math.round(n1 * 3));
+            const dLight = Math.max(4, dMid - 4 - Math.round(n3 * 3));
+
+            // 1. Silhouette sombre au contact du bord
+            put('#091b10', 0, 4, dOuter);
+            // 2. Masse de feuillage intermédiaire
+            put(n1 > 0.5 ? '#174427' : '#12381f', 2, 4, Math.max(4, dMid - 2));
+            // 3. Feuillage éclairé côté intérieur
+            if (dLight > 5) put('#1f5a30', 5, 4, dLight - 5);
+            if (n3 > 0.55 && dLight > 8) put('#2e7d40', 8, 2, Math.round(dLight * 0.55));
+
+            // 4. Touffes qui débordent vers l'intérieur pour un bord organique
+            if (n3 > 0.62) {
+                const tuft = 3 + Math.round(n1 * 4);
+                const base = dOuter - 5;
+                put('#0b2114', base, 4, 5 + tuft, sway);
+                put(n1 > 0.45 ? '#1c5430' : '#164526', base, 4, 4 + tuft, sway);
+                if (n2 > 0.4) put('#2d7a3f', base + 1, 2, 2 + Math.round(tuft * 0.6), sway);
+            }
+
+            // 5. Baies et fleurs sauvages éparses
+            if (n1 > 0.93) {
+                put('#e0533d', 7 + Math.round(n2 * 5), 2, 2);
+                put('#ffb3a3', 7 + Math.round(n2 * 5), 2, 1);
+            } else if (n2 > 0.94) {
+                put('#f6e58d', 6 + Math.round(n1 * 5), 2, 2);
+            } else if (n1 < 0.06) {
+                put('#8be9fd', 9 + Math.round(n3 * 4), 2, 2);
+            }
         }
+    };
+
+    if (viewT < 48) drawEdge(true, startX, endX, 0, 1, 3.7);
+    if (viewB > WORLD_HEIGHT - 48) drawEdge(true, startX, endX, WORLD_HEIGHT, -1, 27.4);
+    if (viewL < 48) drawEdge(false, startY, endY, 0, 1, 51.2);
+    if (viewR > WORLD_WIDTH - 48) drawEdge(false, startY, endY, WORLD_WIDTH, -1, 78.9);
+
+    ctx.restore();
+}
+
+// --- AMBIANCE : lucioles dans la forêt et rayons de soleil ---
+let fireflies = [];
+
+function generateFireflies() {
+    fireflies = [];
+    for (let i = 0; i < 38; i++) {
+        let x = 40, y = 40, tries = 0;
+        do {
+            x = 40 + Math.random() * (WORLD_WIDTH - 80);
+            y = 40 + Math.random() * (WORLD_HEIGHT - 80);
+            tries++;
+        } while (
+            tries < 24 &&
+            x > clearing.x + 70 && x < clearing.x + clearing.width - 70 &&
+            y > clearing.y + 70 && y < clearing.y + clearing.height - 70
+        );
+        fireflies.push({
+            baseX: x,
+            baseY: y,
+            phase: Math.random() * Math.PI * 2,
+            radiusX: 14 + Math.random() * 26,
+            radiusY: 10 + Math.random() * 20,
+            speed: 0.35 + Math.random() * 0.5,
+            blink: 0.9 + Math.random() * 1.4,
+            size: 1.5 + Math.random() * 1.2,
+            color: Math.random() < 0.3 ? '#b8ffb0' : '#ffe066'
+        });
     }
-    if (camera.y + SCREEN_HEIGHT > WORLD_HEIGHT - 30) {
-        for (let i = startX; i < endX; i += 8) {
-            const botH = borderWidth + Math.cos(i * 0.12) * 3;
-            ctx.fillStyle = `hsl(${120 + Math.cos(i * 0.1) * 10}, 50%, ${25 + Math.cos(i * 0.2) * 5}%)`;
-            ctx.fillRect(i, WORLD_HEIGHT - botH, 8, botH);
-        }
+}
+
+function drawFireflies() {
+    if (!fireflies.length) return;
+    const t = Date.now() / 1000;
+    const left = camera.x - 20, right = camera.x + SCREEN_WIDTH + 20;
+    const top = camera.y - 20, bottom = camera.y + SCREEN_HEIGHT + 20;
+    ctx.save();
+    for (const f of fireflies) {
+        const x = f.baseX + Math.cos(t * f.speed + f.phase) * f.radiusX;
+        const y = f.baseY + Math.sin(t * f.speed * 0.8 + f.phase * 1.7) * f.radiusY;
+        if (x < left || x > right || y < top || y > bottom) continue;
+        const blink = Math.sin(t * f.blink + f.phase);
+        if (blink <= 0.05) continue;
+        const a = Math.min(1, blink) * 0.85;
+
+        // Halo discret
+        ctx.globalAlpha = a * 0.18;
+        ctx.fillStyle = f.color;
+        ctx.beginPath();
+        ctx.arc(x, y, f.size * 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Coeur pixelisé
+        const s = Math.round(f.size);
+        const px = Math.round(x), py = Math.round(y);
+        ctx.globalAlpha = a;
+        ctx.fillStyle = f.color;
+        ctx.fillRect(px - s, py - s, s * 2, s * 2);
+        ctx.fillStyle = '#fffbe6';
+        ctx.fillRect(px - s + 1, py - s + 1, Math.max(1, s - 1), Math.max(1, s - 1));
     }
-    if (camera.x < 30) {
-        for (let j = startY; j < endY; j += 8) {
-            const leftW = borderWidth + Math.sin(j * 0.15) * 3;
-            ctx.fillStyle = `hsl(${120 + Math.sin(j * 0.1) * 10}, 50%, ${25 + Math.sin(j * 0.2) * 5}%)`;
-            ctx.fillRect(0, j, leftW, 8);
-        }
-    }
-    if (camera.x + SCREEN_WIDTH > WORLD_WIDTH - 30) {
-        for (let j = startY; j < endY; j += 8) {
-            const rightW = borderWidth + Math.cos(j * 0.12) * 3;
-            ctx.fillStyle = `hsl(${120 + Math.cos(j * 0.1) * 10}, 50%, ${25 + Math.cos(j * 0.2) * 5}%)`;
-            ctx.fillRect(WORLD_WIDTH - rightW, j, rightW, 8);
-        }
+    ctx.restore();
+}
+
+function drawSunbeams() {
+    const t = Date.now() / 1000;
+    const beams = [
+        { x: 70,  w: 90,  tilt: 0.42, alpha: 0.055, speed: 0.35, phase: 0 },
+        { x: 350, w: 130, tilt: 0.50, alpha: 0.045, speed: 0.27, phase: 1.9 },
+        { x: 630, w: 75,  tilt: 0.36, alpha: 0.050, speed: 0.31, phase: 4.1 }
+    ];
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const b of beams) {
+        const a = b.alpha * (0.75 + Math.sin(t * b.speed + b.phase) * 0.25);
+        const drift = Math.sin(t * 0.18 + b.phase) * 26;
+        const x0 = b.x + drift;
+        const y0 = -30;
+        const y1 = SCREEN_HEIGHT + 40;
+        const dx = (y1 - y0) * b.tilt;
+        const grad = ctx.createLinearGradient(x0, y0, x0 + dx, y1);
+        grad.addColorStop(0, `rgba(255, 244, 190, ${a})`);
+        grad.addColorStop(0.6, `rgba(255, 236, 160, ${a * 0.6})`);
+        grad.addColorStop(1, 'rgba(255, 236, 160, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x0 + b.w, y0);
+        ctx.lineTo(x0 + dx + b.w * 1.5, y1);
+        ctx.lineTo(x0 + dx, y1);
+        ctx.closePath();
+        ctx.fill();
     }
     ctx.restore();
 }
@@ -2098,10 +2323,21 @@ function spawnAnimals(count) {
     }
 }
 
+function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, ch => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[ch]));
+}
+
 // High Score Logic
 function getHighScores() {
-    const scores = localStorage.getItem('forestGameScores');
-    return scores ? JSON.parse(scores) : [];
+    try {
+        const raw = localStorage.getItem('forestGameScores');
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+        return [];
+    }
 }
 
 function saveHighScore() {
@@ -2138,7 +2374,7 @@ function displayHighScores() {
 
             html += `<li style="padding: 3px 0; border-bottom: 1px dotted rgba(255,255,255,0.1); display: flex; align-items: center;">
                 <span style="display:inline-block; width: 30px;">${medal}</span>
-                <strong style="color: #ffd700; margin-right: 5px;">${s.name}</strong> : ${s.time}s
+                <strong style="color: #ffd700; margin-right: 5px;">${escapeHtml(s.name)}</strong> : ${escapeHtml(s.time)}s
             </li>`;
         });
         html += "</ul>";
@@ -2244,6 +2480,7 @@ function resetGame(shouldStart = true) {
     generateObstacles();
     generateFoliage();
     generateCloudShadows();
+    generateFireflies();
     initWeather();
     smokeParticles = [];
 
@@ -2879,13 +3116,15 @@ function draw() {
 
     drawBorder();
 
-    // World particles & floating texts
+    // World particles, lucioles & floating texts
     particles.forEach(p => p.draw());
     floatingTexts.forEach(ft => ft.draw());
+    drawFireflies();
 
     ctx.restore();
 
     // --- SCREEN SPACE RENDERING (HUD, Weather, Mini-map, Overlays) ---
+    drawSunbeams();
     updateAndDrawWeather();
 
     if (isPlaying || isCountingDown) {
