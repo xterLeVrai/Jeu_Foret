@@ -34,7 +34,7 @@ Attrapez les animaux de la forêt et ramenez-les vite dans le poulailler avant q
 * 🐔 **Poule** : +2 points (avec caquètement sonore !)
 * 🌟 **Poule d'Or** : +10 points (très rapide et éphémère !)
 * ⚡ **Éclair jaune** : Bonus de super vitesse temporaire
-* 🦊 **Renard** : Fonce sur le poulailler et emporte visiblement l'un des animaux capturés dans ses pattes (vous perdez ses points, un message l'annonce) ! Heureusement, votre fidèle chien veille et aboie pour le faire fuir quand il approche. Faire fuir un renard (en le touchant ou grâce à l'aboiement du chien) rapporte **+1 point** !
+* 🦊 **Renard** : Fonce sur le poulailler et emporte visiblement l'un des animaux capturés dans ses pattes (vous perdez ses points, un message l'annonce) ! Heureusement, votre fidèle chien veille et aboie pour le faire fuir quand il approche. Faire fuir un renard (en le touchant ou grâce à l'aboiement du chien) rapporte **+1 point**. Si un renard réussit à voler un animal, **rattrapez-le avant qu'il ne sorte de la carte** pour le ramener au poulailler et récupérer ses points (avec un malus : **-1** pour une poule, **-3** pour une poule d'or, aucun malus pour un lapin) !
 
 ---
 

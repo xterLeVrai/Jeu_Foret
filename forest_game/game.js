@@ -222,6 +222,18 @@ const boostedSpeed = 8;
 let startTime = 0;
 let elapsedTime = 0;
 const targetScore = 30;
+let victoryTimeoutId = null;
+let fireworkTimeoutIds = [];
+
+function clearEndgameTimers() {
+    if (victoryTimeoutId !== null) {
+        clearTimeout(victoryTimeoutId);
+        victoryTimeoutId = null;
+    }
+    while (fireworkTimeoutIds.length > 0) {
+        clearTimeout(fireworkTimeoutIds.pop());
+    }
+}
 
 // Countdown State
 let countdown = 3;
@@ -261,11 +273,13 @@ function isInsideBridgeCorridor(x, w) {
     return false;
 }
 
-function collidesWithEnvironment(x, y, w, h, ignoreRiver = false) {
+function collidesWithEnvironment(x, y, w, h, ignoreRiver = false, ignoreBorder = false) {
     // World boundaries (inside natural hedge)
-    const border = 14;
-    if (x < border || y < border || x + w > WORLD_WIDTH - border || y + h > WORLD_HEIGHT - border) {
-        return true;
+    if (!ignoreBorder) {
+        const border = 14;
+        if (x < border || y < border || x + w > WORLD_WIDTH - border || y + h > WORLD_HEIGHT - border) {
+            return true;
+        }
     }
 
     // House collision (solid base of the house in background.webp)
@@ -322,7 +336,10 @@ function addObstacleIfClear(type, x, y, allowClearingEdge = false) {
     if (rectsOverlap(x, y, w, h, 0, river.y, WORLD_WIDTH, river.height, 26)) return false;
     if (bridges.some(b => rectsOverlap(x, y, w, h, b.x - 24, b.y - 60, b.width + 48, b.height + 120))) return false;
     if (isNearExtendedPath(x, y, w, h)) return false;
-    if (obstacles.some(o => rectsOverlap(x, y, w, h, o.x, o.y, o.w, o.h, allowClearingEdge ? 10 : 24))) return false;
+    if (obstacles.some(o => rectsOverlap(x, y, w, h, o.x, o.y, o.w, o.h, allowClearingEdge ? 10 : 28))) return false;
+    // Guarantee enough hitbox clearance so neither player (36px) nor animals (28px) can get wedged
+    const minHitboxGap = allowClearingEdge ? 38 : 48;
+    if (obstacles.some(o => rectsOverlap(hx, hy, hw, hh, o.hx, o.hy, o.hw, o.hh, minHitboxGap))) return false;
 
     obstacles.push({
         type, x, y, w, h, hx, hy, hw, hh,
@@ -367,6 +384,183 @@ function generateObstacles() {
 
     // Sort once by base Y for clean depth overlap between trees
     obstacles.sort((a, b) => (a.y + a.h) - (b.y + b.h));
+
+    // Build pathfinding grid matching the new obstacle layout
+    buildNavGrid();
+}
+
+// --- NAVIGATION GRID (A*), SAFE SPAWN & UNSTUCK HELPERS ---
+
+const NAV_CELL = 40;
+const NAV_COLS = Math.floor(WORLD_WIDTH / NAV_CELL);
+const NAV_ROWS = Math.floor(WORLD_HEIGHT / NAV_CELL);
+let navGrid = new Uint8Array(NAV_COLS * NAV_ROWS);
+
+function buildNavGrid() {
+    navGrid = new Uint8Array(NAV_COLS * NAV_ROWS);
+    for (let row = 0; row < NAV_ROWS; row++) {
+        for (let col = 0; col < NAV_COLS; col++) {
+            const x = col * NAV_CELL;
+            const y = row * NAV_CELL;
+            navGrid[row * NAV_COLS + col] = collidesWithEnvironment(x, y, NAV_CELL, NAV_CELL) ? 0 : 1;
+        }
+    }
+}
+
+function isNavCellWalkable(col, row) {
+    if (col < 0 || col >= NAV_COLS || row < 0 || row >= NAV_ROWS) return false;
+    return navGrid[row * NAV_COLS + col] === 1;
+}
+
+function findNearestWalkableCell(col, row, maxRadius = 8) {
+    const sc = Math.max(0, Math.min(NAV_COLS - 1, col));
+    const sr = Math.max(0, Math.min(NAV_ROWS - 1, row));
+    if (isNavCellWalkable(sc, sr)) return { col: sc, row: sr };
+
+    for (let r = 1; r <= maxRadius; r++) {
+        let best = null;
+        let bestDist = Infinity;
+        for (let dr = -r; dr <= r; dr++) {
+            for (let dc = -r; dc <= r; dc++) {
+                if (Math.abs(dr) !== r && Math.abs(dc) !== r) continue;
+                const nc = sc + dc;
+                const nr = sr + dr;
+                if (!isNavCellWalkable(nc, nr)) continue;
+                const d = dc * dc + dr * dr;
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = { col: nc, row: nr };
+                }
+            }
+        }
+        if (best) return best;
+    }
+    return null;
+}
+
+function findNavPath(startX, startY, goalX, goalY) {
+    const startCell = findNearestWalkableCell(Math.floor(startX / NAV_CELL), Math.floor(startY / NAV_CELL));
+    const goalCell = findNearestWalkableCell(Math.floor(goalX / NAV_CELL), Math.floor(goalY / NAV_CELL));
+    if (!startCell || !goalCell) return [];
+
+    const total = NAV_COLS * NAV_ROWS;
+    const startIdx = startCell.row * NAV_COLS + startCell.col;
+    const goalIdx = goalCell.row * NAV_COLS + goalCell.col;
+    if (startIdx === goalIdx) return [{ x: goalX, y: goalY }];
+
+    const gScore = new Float32Array(total);
+    gScore.fill(Infinity);
+    const fScore = new Float32Array(total);
+    fScore.fill(Infinity);
+    const cameFrom = new Int32Array(total);
+    cameFrom.fill(-1);
+    const closed = new Uint8Array(total);
+    const inOpen = new Uint8Array(total);
+
+    const open = [startIdx];
+    inOpen[startIdx] = 1;
+    gScore[startIdx] = 0;
+    fScore[startIdx] = Math.hypot(goalCell.col - startCell.col, goalCell.row - startCell.row);
+
+    const dirs = [
+        [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+        [1, 1, Math.SQRT2], [-1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, -1, Math.SQRT2]
+    ];
+
+    while (open.length > 0) {
+        let bestPos = 0;
+        let current = open[0];
+        let bestF = fScore[current];
+        for (let i = 1; i < open.length; i++) {
+            const idx = open[i];
+            if (fScore[idx] < bestF) {
+                bestF = fScore[idx];
+                current = idx;
+                bestPos = i;
+            }
+        }
+
+        if (current === goalIdx) {
+            const path = [];
+            let cur = current;
+            while (cur !== -1 && cur !== startIdx) {
+                const c = cur % NAV_COLS;
+                const r = Math.floor(cur / NAV_COLS);
+                path.push({ x: c * NAV_CELL + NAV_CELL / 2, y: r * NAV_CELL + NAV_CELL / 2 });
+                cur = cameFrom[cur];
+            }
+            path.reverse();
+            return path;
+        }
+
+        open[bestPos] = open[open.length - 1];
+        open.pop();
+        inOpen[current] = 0;
+        closed[current] = 1;
+
+        const cc = current % NAV_COLS;
+        const cr = Math.floor(current / NAV_COLS);
+
+        for (const [dc, dr, cost] of dirs) {
+            const nc = cc + dc;
+            const nr = cr + dr;
+            if (!isNavCellWalkable(nc, nr)) continue;
+            // Prevent cutting across corners of obstacles or riverbanks
+            if (dc !== 0 && dr !== 0) {
+                if (!isNavCellWalkable(cc + dc, cr) || !isNavCellWalkable(cc, cr + dr)) continue;
+            }
+            const nIdx = nr * NAV_COLS + nc;
+            if (closed[nIdx]) continue;
+            const tentativeG = gScore[current] + cost;
+            if (tentativeG < gScore[nIdx]) {
+                cameFrom[nIdx] = current;
+                gScore[nIdx] = tentativeG;
+                fScore[nIdx] = tentativeG + Math.hypot(goalCell.col - nc, goalCell.row - nr);
+                if (!inOpen[nIdx]) {
+                    open.push(nIdx);
+                    inOpen[nIdx] = 1;
+                }
+            }
+        }
+    }
+
+    return [];
+}
+
+function nudgeOutOfObstacles(entity, ignoreRiver = false, ignoreBorder = false) {
+    if (!collidesWithEnvironment(entity.x, entity.y, entity.width, entity.height, ignoreRiver, ignoreBorder)) {
+        return true;
+    }
+    const baseX = entity.x;
+    const baseY = entity.y;
+    for (let radius = 4; radius <= 120; radius += 4) {
+        const steps = 16;
+        for (let i = 0; i < steps; i++) {
+            const angle = (i / steps) * Math.PI * 2;
+            const tx = baseX + Math.cos(angle) * radius;
+            const ty = baseY + Math.sin(angle) * radius;
+            if (!collidesWithEnvironment(tx, ty, entity.width, entity.height, ignoreRiver, ignoreBorder)) {
+                entity.x = tx;
+                entity.y = ty;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+function chooseClearEscapeAngle(entity, preferredAngle, ignoreRiver = false, ignoreBorder = false) {
+    const offsets = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8, 2.35, -2.35, Math.PI];
+    const probeDist = 14;
+    for (const off of offsets) {
+        const angle = preferredAngle + off;
+        const tx = entity.x + Math.cos(angle) * probeDist;
+        const ty = entity.y + Math.sin(angle) * probeDist;
+        if (!collidesWithEnvironment(tx, ty, entity.width, entity.height, ignoreRiver, ignoreBorder)) {
+            return angle;
+        }
+    }
+    return preferredAngle + Math.PI;
 }
 
 function drawMushroomCluster(mx, my) {
@@ -1458,10 +1652,12 @@ function addScore(points, x, y, text, color = '#FFD700') {
     if (text) floatingTexts.push(new FloatingText(x, y, text, color));
     if (score >= targetScore && !gameWon) {
         gameWon = true;
+        clearEndgameTimers();
         for (let j = 0; j < 20; j++) {
-            setTimeout(spawnFirework, Math.random() * 2000);
+            fireworkTimeoutIds.push(setTimeout(spawnFirework, Math.random() * 2000));
         }
-        setTimeout(() => {
+        victoryTimeoutId = setTimeout(() => {
+            victoryTimeoutId = null;
             saveHighScore();
             showVictoryScreen();
         }, 2000);
@@ -1474,15 +1670,66 @@ function animalTypeLabel(type) {
     return 'lapin';
 }
 
+function getRecoveryPenalty(type) {
+    if (type === 'golden') return 3;
+    if (type === 'chicken') return 1;
+    return 0;
+}
+
+// Recover an animal stolen by a fleeing fox (with a small point penalty)
+function recoverStolenAnimal(fox) {
+    if (!fox || !fox.stolenData) return;
+    const { type, penalty, recoveredPoints } = fox.stolenData;
+    fox.stolenData = null;
+    fox.stolenType = null;
+    fox.lootRecovered = true;
+
+    const rescued = new Animal(type);
+    rescued.captured = true;
+    rescued.points = recoveredPoints;
+    rescued.lifeTime = -1;
+    const margin = 8;
+    rescued.x = coop.x + margin + Math.random() * Math.max(0, coop.width - margin * 2 - rescued.width);
+    rescued.y = coop.y + margin + Math.random() * Math.max(0, coop.height - margin * 2 - rescued.height);
+    rescued.dx = (Math.random() - 0.5) * 0.5;
+    rescued.dy = (Math.random() - 0.5) * 0.5;
+    animals.push(rescued);
+
+    const fx = fox.x + fox.width / 2;
+    const fy = fox.y - 10;
+    const badge = penalty > 0 ? `+${recoveredPoints} (malus -${penalty})` : `+${recoveredPoints} 🦊`;
+    if (recoveredPoints > 0) {
+        addScore(recoveredPoints, fx, fy, badge, '#a8e6cf');
+    } else {
+        floatingTexts.push(new FloatingText(fx, fy, 'Récupéré ! (0 pt)', '#a8e6cf'));
+    }
+
+    spawnCaptureParticles(fox.x + fox.width / 2, fox.y + fox.height / 2);
+    spawnCaptureParticles(coop.x + coop.width / 2, coop.y + coop.height / 2);
+    playCaptureSound();
+    if (type === 'chicken' || type === 'golden') {
+        playChickenSound();
+    }
+
+    const ptLabel = recoveredPoints + ' point' + (recoveredPoints > 1 ? 's' : '');
+    const penaltyText = penalty > 0 ? ` (malus -${penalty})` : '';
+    showHudMessage(`🦊 Un(e) ${animalTypeLabel(type)} récupéré(e) ! +${ptLabel}${penaltyText}`, '#a8e6cf');
+}
+
 // Deliver a captured animal to the coop (player deposit or dog herding)
 function deliverAnimalToCoop(animal, source = 'player') {
     if (dog && dog.herdTarget === animal) dog.herdTarget = null;
     animal.herded = false;
     animal.carried = false;
     animal.captured = true;
+    animal.herdPath = [];
+    animal.herdStuckFrames = 0;
+    animal.stuckFrames = 0;
+    animal.escapeTimer = 0;
+    if (animal.type === 'golden') animal.lifeTime = -1;
     const margin = 8;
     animal.x = coop.x + margin + Math.random() * Math.max(0, coop.width - margin * 2 - animal.width);
-    animal.y = coop.y + margin + Math.random() * Math.max(0, coop.height - margin * 2 - animal.height);
+    animal.y = coop.y + margin + Math.max(0, coop.height - margin * 2 - animal.height);
     animal.dx = (Math.random() - 0.5) * 0.5;
     animal.dy = (Math.random() - 0.5) * 0.5;
 
@@ -1511,12 +1758,15 @@ function scareFoxAway(fox) {
     }
 }
 
-// Waypoint for an animal herded by the dog to the coop (uses a bridge to cross the river)
+// Fallback waypoint for an animal herded by the dog to the coop (uses a bridge to cross the river)
 function getHerdedTarget(animal) {
     const cx = animal.x + animal.width / 2;
     const cy = animal.y + animal.height / 2;
-    if (cy > river.y - 26) {
-        const aligned = isInsideBridgeCorridor(animal.x, animal.width);
+    const aligned = isInsideBridgeCorridor(animal.x, animal.width);
+    const isSouthOfRiver = cy > river.y + river.height / 2;
+    const isOnRiverBand = cy >= river.y - 26 && cy <= river.y + river.height + 16;
+
+    if (isSouthOfRiver || (isOnRiverBand && aligned)) {
         let nearest = bridges[0];
         let best = Infinity;
         for (const b of bridges) {
@@ -1543,7 +1793,7 @@ class Animal {
         } else {
             this.points = (type === 'chicken') ? 2 : 1;
         }
-        this.lifeTime = (type === 'golden') ? 450 : -1; // 7.5s for golden on larger map
+        this.lifeTime = (type === 'golden') ? 600 : -1; // 10s for golden on larger map
         this.removed = false;
         this.animPhase = Math.random() * Math.PI * 2;
         this.reset();
@@ -1556,23 +1806,34 @@ class Animal {
         // Find a valid spawn position not colliding with obstacles or river
         let attempts = 0;
         do {
-            this.x = 60 + Math.random() * (WORLD_WIDTH - 120);
-            this.y = 60 + Math.random() * (WORLD_HEIGHT - 120);
+            this.x = 60 + Math.random() * (WORLD_WIDTH - 160);
+            this.y = 60 + Math.random() * (WORLD_HEIGHT - 160);
             attempts++;
         } while (
-            attempts < 40 &&
+            attempts < 120 &&
             (collidesWithEnvironment(this.x, this.y, this.width, this.height) ||
              rectsOverlap(this.x, this.y, this.width, this.height, coop.x, coop.y, coop.width, coop.height, 40))
         );
 
+        // Safety net if random attempts failed
+        if (collidesWithEnvironment(this.x, this.y, this.width, this.height)) {
+            if (!nudgeOutOfObstacles(this)) {
+                this.x = clearing.x + clearing.width / 2 - this.width / 2;
+                this.y = clearing.y + clearing.height - 120;
+                nudgeOutOfObstacles(this);
+            }
+        }
+
         if (this.type === 'golden') {
-            this.speed = 3.2;
+            this.speed = 2.4;
+            this.fleeMultiplier = 1.5; // 3.6 px/frame : rapide mais rattrapable par la joueuse (4.0)
         } else {
             this.speed = (this.type === 'chicken') ? 1.0 : 0.85;
+            this.fleeMultiplier = 2.4;
         }
 
         // Vitesse de déplacement lorsqu'il est ramené par le chien
-        this.herdSpeed = (this.type === 'golden') ? 1.6 : (this.type === 'chicken' ? 1.0 : 1.15);
+        this.herdSpeed = (this.type === 'golden') ? 1.75 : (this.type === 'chicken' ? 1.1 : 1.2);
 
         const angle = Math.random() * Math.PI * 2;
         this.dx = Math.cos(angle) * this.speed;
@@ -1582,9 +1843,26 @@ class Animal {
         this.carried = false;
         this.herded = false;
         this.herdDetour = 0;
+        this.herdPath = [];
+        this.herdStuckFrames = 0;
+        this.stuckFrames = 0;
+        this.escapeTimer = 0;
+        this.escapeAngle = 0;
         this.fleeing = false;
         this.alertTimer = 0;
         this.alertCooldown = 0;
+    }
+
+    spawnGoldenSparkle() {
+        if (this.type !== 'golden') return;
+        if (Math.random() < 0.35) {
+            const spark = new Particle(this.x + 20, this.y + 20, '#ffd700');
+            spark.dx *= 0.3;
+            spark.dy *= 0.3;
+            spark.life = 20;
+            spark.maxLife = 20;
+            particles.push(spark);
+        }
     }
 
     update() {
@@ -1620,88 +1898,135 @@ class Animal {
             this.dy = 0;
             this.fleeing = false;
             this.alertTimer = 0;
+            this.stuckFrames = 0;
+            this.escapeTimer = 0;
             return;
         }
 
-        // Golden Chicken Logic + sparkle trail
-        if (this.type === 'golden') {
-            this.lifeTime--;
-            if (Math.random() < 0.35) {
-                const spark = new Particle(this.x + 20, this.y + 20, '#ffd700');
-                spark.dx *= 0.3;
-                spark.dy *= 0.3;
-                spark.life = 20;
-                spark.maxLife = 20;
-                particles.push(spark);
-            }
-            if (this.lifeTime <= 0) {
-                spawnCaptureParticles(this.x, this.y);
-                this.removed = true;
-                return;
-            }
-        }
-
-        // Herded by the dog: walks toward the coop (via a bridge if needed)
+        // Herded by the dog: walks toward the coop via A* pathfinding (bridges & obstacles).
+        // Placed BEFORE the golden timer so a golden hen escorted by the dog never expires!
         if (this.herded) {
             this.fleeing = false;
             this.alertTimer = 0;
+            this.spawnGoldenSparkle();
 
             if (rectsOverlap(this.x, this.y, this.width, this.height, coop.x, coop.y, coop.width, coop.height)) {
                 deliverAnimalToCoop(this, 'dog');
                 return;
             }
 
+            if (collidesWithEnvironment(this.x, this.y, this.width, this.height)) {
+                nudgeOutOfObstacles(this);
+            }
+
+            const prevX = this.x;
+            const prevY = this.y;
             const cx = this.x + this.width / 2;
             const cy = this.y + this.height / 2;
-            const target = getHerdedTarget(this);
+            const coopCx = coop.x + coop.width / 2;
+            const coopCy = coop.y + coop.height / 2;
+
+            if (!this.herdPath || this.herdPath.length === 0) {
+                this.herdPath = findNavPath(cx, cy, coopCx, coopCy);
+            }
+
+            while (this.herdPath.length > 1 && Math.hypot(this.herdPath[0].x - cx, this.herdPath[0].y - cy) < 18) {
+                this.herdPath.shift();
+            }
+
+            const target = this.herdPath.length > 0 ? this.herdPath[0] : getHerdedTarget(this);
             const tdx = target.x - cx;
             const tdy = target.y - cy;
             const tdist = Math.hypot(tdx, tdy);
             if (tdist > 1) {
                 const stepX = (tdx / tdist) * this.herdSpeed;
                 const stepY = (tdy / tdist) * this.herdSpeed;
-                const stuckInside = collidesWithEnvironment(this.x, this.y, this.width, this.height);
-                const blockedX = !stuckInside && collidesWithEnvironment(this.x + stepX, this.y, this.width, this.height);
-                const blockedY = !stuckInside && collidesWithEnvironment(this.x, this.y + stepY, this.width, this.height);
+                const blockedX = collidesWithEnvironment(this.x + stepX, this.y, this.width, this.height);
+                const blockedY = collidesWithEnvironment(this.x, this.y + stepY, this.width, this.height);
                 if (!blockedX) this.x += stepX;
                 if (!blockedY) this.y += stepY;
                 if (blockedX && blockedY) {
-                    // Contournement simple : glisser perpendiculairement à l'obstacle
-                    if (!this.herdDetour) this.herdDetour = Math.random() < 0.5 ? 1 : -1;
-                    const px = -stepY * this.herdDetour;
-                    const py = stepX * this.herdDetour;
-                    if (!collidesWithEnvironment(this.x + px, this.y + py, this.width, this.height)) {
-                        this.x += px;
-                        this.y += py;
+                    const escapeAngle = chooseClearEscapeAngle(this, Math.atan2(stepY, stepX));
+                    const ex = Math.cos(escapeAngle) * this.herdSpeed;
+                    const ey = Math.sin(escapeAngle) * this.herdSpeed;
+                    if (!collidesWithEnvironment(this.x + ex, this.y + ey, this.width, this.height)) {
+                        this.x += ex;
+                        this.y += ey;
                     } else {
-                        this.herdDetour *= -1;
+                        nudgeOutOfObstacles(this);
                     }
-                } else {
-                    this.herdDetour = 0;
                 }
                 this.dx = stepX;
                 this.dy = stepY;
             }
+
+            const moved = Math.hypot(this.x - prevX, this.y - prevY);
+            if (moved < 0.25) {
+                this.herdStuckFrames++;
+                if (this.herdStuckFrames >= 14) {
+                    this.herdStuckFrames = 0;
+                    nudgeOutOfObstacles(this);
+                    this.herdPath = findNavPath(this.x + this.width / 2, this.y + this.height / 2, coopCx, coopCy);
+                    if (this.herdPath.length > 0) {
+                        const nudgeTarget = this.herdPath[0];
+                        const na = chooseClearEscapeAngle(this, Math.atan2(nudgeTarget.y - (this.y + this.height / 2), nudgeTarget.x - (this.x + this.width / 2)));
+                        const nx = this.x + Math.cos(na) * this.herdSpeed * 2;
+                        const ny = this.y + Math.sin(na) * this.herdSpeed * 2;
+                        if (!collidesWithEnvironment(nx, ny, this.width, this.height)) {
+                            this.x = nx;
+                            this.y = ny;
+                        }
+                    }
+                }
+            } else {
+                this.herdStuckFrames = 0;
+            }
             return;
+        }
+
+        // Golden Chicken timer + sparkle trail (only ticks while wild & game is active)
+        if (this.type === 'golden') {
+            this.spawnGoldenSparkle();
+            if (!gameWon && this.lifeTime > 0) {
+                this.lifeTime--;
+                if (this.lifeTime <= 0) {
+                    spawnCaptureParticles(this.x + this.width / 2, this.y + this.height / 2);
+                    this.removed = true;
+                    return;
+                }
+            }
+        }
+
+        // Ensure wild animals are never trapped inside an obstacle/river
+        if (collidesWithEnvironment(this.x, this.y, this.width, this.height)) {
+            nudgeOutOfObstacles(this);
         }
 
         // Calculate distance to player
         if (this.alertTimer > 0) this.alertTimer--;
         if (this.alertCooldown > 0) this.alertCooldown--;
 
+        const prevX = this.x;
+        const prevY = this.y;
         const dx = (this.x + this.width / 2) - (player.x + player.width / 2);
         const dy = (this.y + this.height / 2) - (player.y + player.height / 2);
         const dist = Math.sqrt(dx * dx + dy * dy);
 
-        if (dist < 160) {
+        if (this.escapeTimer > 0) {
+            this.escapeTimer--;
+            const speed = this.speed * (dist < 160 ? this.fleeMultiplier : 1);
+            this.dx = Math.cos(this.escapeAngle) * speed;
+            this.dy = Math.sin(this.escapeAngle) * speed;
+            this.fleeing = (dist < 160);
+        } else if (dist < 160) {
             if (!this.fleeing && this.alertCooldown === 0) {
                 this.alertTimer = 36;
                 this.alertCooldown = 90;
             }
             this.fleeing = true;
             const angle = Math.atan2(dy, dx);
-            this.dx = Math.cos(angle) * this.speed * 2.4;
-            this.dy = Math.sin(angle) * this.speed * 2.4;
+            this.dx = Math.cos(angle) * this.speed * this.fleeMultiplier;
+            this.dy = Math.sin(angle) * this.speed * this.fleeMultiplier;
             this.changeDirTimer = 0;
         } else {
             this.fleeing = false;
@@ -1714,19 +2039,36 @@ class Animal {
             }
         }
 
-        // Move with obstacle & river avoidance (slide/bounce)
+        // Move with obstacle & river avoidance (slide/steer instead of pinning)
         const nextX = this.x + this.dx;
-        if (!collidesWithEnvironment(nextX, this.y, this.width, this.height)) {
+        const blockedX = collidesWithEnvironment(nextX, this.y, this.width, this.height);
+        if (!blockedX) {
             this.x = nextX;
-        } else {
+        } else if (!this.fleeing) {
             this.dx = -this.dx;
         }
 
         const nextY = this.y + this.dy;
-        if (!collidesWithEnvironment(this.x, nextY, this.width, this.height)) {
+        const blockedY = collidesWithEnvironment(this.x, nextY, this.width, this.height);
+        if (!blockedY) {
             this.y = nextY;
-        } else {
+        } else if (!this.fleeing) {
             this.dy = -this.dy;
+        }
+
+        const moved = Math.hypot(this.x - prevX, this.y - prevY);
+        if ((blockedX && blockedY) || moved < 0.25) {
+            this.stuckFrames++;
+            if ((blockedX && blockedY) || this.stuckFrames >= 10) {
+                this.stuckFrames = 0;
+                const desiredAngle = Math.atan2(this.dy, this.dx);
+                this.escapeAngle = chooseClearEscapeAngle(this, desiredAngle + (Math.random() < 0.5 ? 0.9 : -0.9));
+                this.escapeTimer = 26;
+                this.dx = Math.cos(this.escapeAngle) * this.speed;
+                this.dy = Math.sin(this.escapeAngle) * this.speed;
+            }
+        } else {
+            this.stuckFrames = 0;
         }
     }
 
@@ -1882,37 +2224,69 @@ class Fox {
         this.movingLeft = false;
         this.distToCoop = 999;
         this.stolenType = null; // Animal emporté au poulailler (dessiné dans ses pattes en fuyant)
+        this.stolenData = null; // { type, stolenPoints, penalty, recoveredPoints }
+        this.lootRecovered = false;
+        this.stuckFrames = 0;
+        this.escapeTimer = 0;
+        this.escapeAngle = 0;
     }
 
     update() {
+        const coopCx = coop.x + coop.width / 2;
+        const coopCy = coop.y + coop.height / 2;
+        const foxCx = this.x + this.width / 2;
+        const foxCy = this.y + this.height / 2;
+
         if (this.state === 'hunting') {
-            const dx = coop.x + coop.width / 2 - this.x;
-            const dy = coop.y + coop.height / 2 - this.y;
+            const dx = coopCx - foxCx;
+            const dy = coopCy - foxCy;
             this.distToCoop = Math.sqrt(dx * dx + dy * dy);
             const angle = Math.atan2(dy, dx);
+            const insideBounds = this.x > 14 && this.y > 14 &&
+                this.x + this.width < WORLD_WIDTH - 14 && this.y + this.height < WORLD_HEIGHT - 14;
 
-            const stepX = Math.cos(angle) * this.speed;
-            const stepY = Math.sin(angle) * this.speed;
+            if (insideBounds && collidesWithEnvironment(this.x, this.y, this.width, this.height, true, true)) {
+                nudgeOutOfObstacles(this, true, true);
+            }
+
+            const prevX = this.x;
+            const prevY = this.y;
+            const moveAngle = this.escapeTimer > 0 ? this.escapeAngle : angle;
+            if (this.escapeTimer > 0) this.escapeTimer--;
+
+            const stepX = Math.cos(moveAngle) * this.speed;
+            const stepY = Math.sin(moveAngle) * this.speed;
             this.movingLeft = stepX < 0;
 
-            // Simple obstacle avoidance (foxes can swim/jump river if needed, only avoid rocks/trees)
+            // Foxes can enter from off-map and cross the river, while steering safely around rocks/trees/house
             const nextX = this.x + stepX;
-            if (!collidesWithEnvironment(nextX, this.y, this.width, this.height, true)) {
+            const blockedX = collidesWithEnvironment(nextX, this.y, this.width, this.height, true, true);
+            if (!blockedX) {
                 this.x = nextX;
-            } else {
-                this.y += (stepY >= 0 ? 1 : -1) * this.speed;
             }
 
             const nextY = this.y + stepY;
-            if (!collidesWithEnvironment(this.x, nextY, this.width, this.height, true)) {
+            const blockedY = collidesWithEnvironment(this.x, nextY, this.width, this.height, true, true);
+            if (!blockedY) {
                 this.y = nextY;
+            }
+
+            const moved = Math.hypot(this.x - prevX, this.y - prevY);
+            if ((blockedX && blockedY) || moved < 0.2) {
+                this.stuckFrames++;
+                if ((blockedX && blockedY) || this.stuckFrames >= 10) {
+                    this.stuckFrames = 0;
+                    this.escapeAngle = chooseClearEscapeAngle(this, angle + (Math.random() < 0.5 ? 0.9 : -0.9), true, true);
+                    this.escapeTimer = 28;
+                }
             } else {
-                this.x += (stepX >= 0 ? 1 : -1) * this.speed;
+                this.stuckFrames = 0;
             }
 
             // Player scares fox (+1 point)
             if (rectsOverlap(player.x, player.y, player.width, player.height, this.x, this.y, this.width, this.height)) {
                 scareFoxAway(this);
+                return;
             }
 
             // Steal an animal actually held in the coop (and its points)
@@ -1924,9 +2298,17 @@ class Fox {
                     if (victimIndex >= 0) animals.splice(victimIndex, 1);
                     const stolenPoints = Math.min(victim.points, score);
                     score = Math.max(0, score - stolenPoints);
+                    const penalty = getRecoveryPenalty(victim.type);
+                    const recoveredPoints = Math.max(0, stolenPoints - penalty);
                     this.stolenType = victim.type;
-                    floatingTexts.push(new FloatingText(coop.x + coop.width / 2, coop.y - 16, "-" + stolenPoints + " 🦊", "#ff4757"));
-                    showHudMessage("🦊 Le renard emporte un(e) " + animalTypeLabel(victim.type) + " ! -" + stolenPoints + " point" + (stolenPoints > 1 ? "s" : ""), "#ff6b6b");
+                    this.stolenData = {
+                        type: victim.type,
+                        stolenPoints,
+                        penalty,
+                        recoveredPoints
+                    };
+                    floatingTexts.push(new FloatingText(coopCx, coop.y - 16, "-" + stolenPoints + " 🦊", "#ff4757"));
+                    showHudMessage("🦊 Le renard emporte un(e) " + animalTypeLabel(victim.type) + " ! -" + stolenPoints + " point" + (stolenPoints > 1 ? "s" : "") + " — Rattrapez-le !", "#ff6b6b");
                     triggerShake();
                     playFoxSound();
                     // A new wild animal appears to keep the forest populated
@@ -1935,12 +2317,20 @@ class Fox {
                 this.state = 'fleeing';
             }
         } else if (this.state === 'fleeing') {
-            const dx = this.x - (coop.x + coop.width / 2);
-            const dy = this.y - (coop.y + coop.height / 2);
+            const dx = foxCx - coopCx;
+            const dy = foxCy - coopCy;
             const angle = Math.atan2(dy, dx);
-            this.x += Math.cos(angle) * (this.speed * 2.1);
-            this.y += Math.sin(angle) * (this.speed * 2.1);
+            // Carrying a stolen animal slows the fox down enough to be chased and intercepted
+            const fleeSpeed = this.stolenData ? (this.speed * 1.45) : (this.speed * 2.1);
+            this.x += Math.cos(angle) * fleeSpeed;
+            this.y += Math.sin(angle) * fleeSpeed;
             this.movingLeft = Math.cos(angle) < 0;
+
+            // Player catches a fleeing thief fox to recover the stolen animal (with penalty)
+            if (this.stolenData &&
+                rectsOverlap(player.x, player.y, player.width, player.height, this.x, this.y, this.width, this.height, 8)) {
+                recoverStolenAnimal(this);
+            }
         }
     }
 
@@ -1990,7 +2380,17 @@ class Fox {
 
         drawSprite('fox', isFleeing ? 'flee' : 'hunt', drawX, drawY, 48, 48, this.movingLeft, t);
 
-        // Animal volé au poulailler : visible dans les pattes du renard qui s'enfuit
+        // Animal volé au poulailler : visible dans les pattes du renard qui s'enfuit (+ halo pour montrer qu'on peut le rattraper)
+        if (this.stolenData) {
+            const pulse = 0.28 + Math.sin(t * 8) * 0.14;
+            ctx.save();
+            ctx.strokeStyle = `rgba(255, 215, 0, ${pulse + 0.4})`;
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(cx, drawY + 24, this.width * 0.62, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
         if (this.stolenType) {
             const stolenSprite = this.stolenType === 'chicken' ? 'chicken' : (this.stolenType === 'golden' ? 'golden' : 'rabbit');
             const stolenAnim = this.stolenType === 'rabbit' ? 'idle' : 'peck';
@@ -1998,6 +2398,24 @@ class Fox {
             const stolenX = drawX + (this.movingLeft ? -8 : 32);
             const stolenY = drawY + 28 + (Math.sin(t * 16) > 0 ? -1 : 0);
             drawSprite(stolenSprite, stolenAnim, stolenX, stolenY, ss, ss, this.movingLeft, t);
+        }
+        if (this.stolenData) {
+            const bx = cx;
+            const by = drawY - 10 + Math.sin(t * 10) * 2;
+            ctx.save();
+            ctx.fillStyle = '#ffa502';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(bx, by, 10, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#ffffff';
+            ctx.font = "bold 13px Outfit, sans-serif";
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('!', bx, by + 0.5);
+            ctx.restore();
         }
 
         // Œil rouge luisant quand le renard rôde près du poulailler
@@ -2123,7 +2541,10 @@ class Dog {
         // Si la cible du berger a été ramassée, expirée ou libérée, le chien revient
         if (this.herdTarget &&
             (this.herdTarget.captured || this.herdTarget.removed || !this.herdTarget.herded)) {
-            if (!this.herdTarget.captured && !this.herdTarget.removed) this.herdTarget.herded = false;
+            if (!this.herdTarget.captured && !this.herdTarget.removed) {
+                this.herdTarget.herded = false;
+                this.herdTarget.herdPath = [];
+            }
             this.herdTarget = null;
         }
 
@@ -2144,7 +2565,7 @@ class Dog {
             const dist = Math.sqrt(dx * dx + dy * dy);
 
             if (dist > 2) {
-                const speed = Math.min(dist, 2.1);
+                const speed = dist > 90 ? Math.min(dist, 3.4) : Math.min(dist, 2.2);
                 this.x += dx / dist * speed;
                 this.y += dy / dist * speed;
                 this.isMoving = true;
@@ -2171,6 +2592,10 @@ class Dog {
                 this.isMoving = false;
             }
         }
+
+        // Keep the dog inside the playable world bounds
+        this.x = Math.max(14, Math.min(WORLD_WIDTH - 14 - this.width, this.x));
+        this.y = Math.max(14, Math.min(WORLD_HEIGHT - 14 - this.height, this.y));
 
         if (this.barkCooldown > 0) this.barkCooldown--;
 
@@ -2247,7 +2672,11 @@ function whistleDog() {
     if (dog.herdTarget) {
         // Rappeler le chien : l'animal est libéré
         const target = dog.herdTarget;
-        if (!target.captured && !target.removed) target.herded = false;
+        if (!target.captured && !target.removed) {
+            target.herded = false;
+            target.herdPath = [];
+            target.herdStuckFrames = 0;
+        }
         dog.herdTarget = null;
         playWhistleSound();
         showHudMessage("🐕 Le chien revient !", "#ffffff");
@@ -2273,6 +2702,13 @@ function whistleDog() {
         best.herded = true;
         best.fleeing = false;
         best.alertTimer = 0;
+        best.escapeTimer = 0;
+        best.stuckFrames = 0;
+        best.herdStuckFrames = 0;
+        best.herdPath = findNavPath(
+            best.x + best.width / 2, best.y + best.height / 2,
+            coop.x + coop.width / 2, coop.y + coop.height / 2
+        );
         dog.herdTarget = best;
         playWhistleSound();
         showHudMessage("🐕 Le chien va chercher un(e) " + animalTypeLabel(best.type) + " !", "#a8e6cf");
@@ -2394,7 +2830,12 @@ function resetHighScores() {
 
 // Menu Navigation
 function returnToMenu() {
+    clearEndgameTimers();
     isPlaying = false;
+    isCountingDown = false;
+    isPaused = false;
+    gameWon = false;
+    pauseStartTime = 0;
     document.getElementById('start-screen').classList.remove('hidden');
     document.getElementById('victory-screen').classList.add('hidden');
     displayHighScores();
@@ -2438,6 +2879,7 @@ function startCountdown() {
 
 // Reset game logic
 function resetGame(shouldStart = true) {
+    clearEndgameTimers();
     score = 0;
     gameWon = false;
     isPaused = false;
@@ -2718,6 +3160,9 @@ function update() {
         foxes[i].update();
         if (foxes[i].x < -120 || foxes[i].x > WORLD_WIDTH + 120 ||
             foxes[i].y < -120 || foxes[i].y > WORLD_HEIGHT + 120) {
+            if (foxes[i].stolenData) {
+                showHudMessage("🦊 Le renard s'est échappé avec votre " + animalTypeLabel(foxes[i].stolenData.type) + "…", "#ff6b6b");
+            }
             foxes.splice(i, 1);
         }
     }
@@ -2840,13 +3285,15 @@ function update() {
             continue;
         }
 
-        const hitboxMargin = (animal.type === 'golden') ? 56 : 42;
+        const pickupPadding = (animal.type === 'golden') ? 8 : 2;
         if (!animal.captured && !animal.carried && !carriedAnimal &&
-            rectsOverlap(player.x, player.y, player.width, player.height, animal.x, animal.y, hitboxMargin, hitboxMargin)) {
+            rectsOverlap(player.x, player.y, player.width, player.height, animal.x, animal.y, animal.width, animal.height, pickupPadding)) {
 
             // Si le chien conduisait cet animal, il est libéré et revient vers la joueuse
             if (animal.herded) {
                 animal.herded = false;
+                animal.herdPath = [];
+                animal.herdStuckFrames = 0;
                 if (dog && dog.herdTarget === animal) dog.herdTarget = null;
             }
             animal.carried = true;
@@ -2930,20 +3377,21 @@ function drawMiniMap() {
         if (a.captured) return;
         ctx.fillStyle = (a.type === 'golden') ? '#ffd700' : (a.type === 'chicken' ? '#ffffff' : '#fab1a0');
         ctx.beginPath();
-        ctx.arc(mapX + a.x * scaleX, mapY + a.y * scaleY, a.type === 'golden' ? 3.5 : 2, 0, Math.PI * 2);
+        ctx.arc(mapX + (a.x + a.width / 2) * scaleX, mapY + (a.y + a.height / 2) * scaleY, a.type === 'golden' ? 3.5 : 2, 0, Math.PI * 2);
         ctx.fill();
     });
 
-    // Foxes (red triangles)
+    // Foxes (red triangles when hunting, pulsing amber when fleeing with a stolen animal)
+    const mapPulse = 0.65 + Math.sin(Date.now() / 120) * 0.35;
     foxes.forEach(f => {
-        if (f.state !== 'hunting') return;
-        const fx = mapX + f.x * scaleX;
-        const fy = mapY + f.y * scaleY;
-        ctx.fillStyle = '#ff4757';
+        if (f.state !== 'hunting' && !f.stolenData) return;
+        const fx = mapX + (f.x + f.width / 2) * scaleX;
+        const fy = mapY + (f.y + f.height / 2) * scaleY;
+        ctx.fillStyle = f.stolenData ? `rgba(255, 195, 18, ${mapPulse})` : '#ff4757';
         ctx.beginPath();
-        ctx.moveTo(fx, fy - 4);
-        ctx.lineTo(fx - 3.5, fy + 3);
-        ctx.lineTo(fx + 3.5, fy + 3);
+        ctx.moveTo(fx, fy - (f.stolenData ? 5 : 4));
+        ctx.lineTo(fx - (f.stolenData ? 4.5 : 3.5), fy + (f.stolenData ? 4 : 3));
+        ctx.lineTo(fx + (f.stolenData ? 4.5 : 3.5), fy + (f.stolenData ? 4 : 3));
         ctx.closePath();
         ctx.fill();
     });
@@ -2965,13 +3413,19 @@ function drawMiniMap() {
 }
 
 function drawOffscreenAlerts() {
-    // Show subtle edge arrow if a hunting fox or golden chicken is off-screen
+    // Show subtle edge arrow if a hunting fox, fleeing thief fox or wild golden chicken is off-screen
     const targets = [];
     foxes.forEach(f => {
-        if (f.state === 'hunting') targets.push({ x: f.x + 25, y: f.y + 25, color: '#ff4757', label: '🦊' });
+        if (f.state === 'hunting') {
+            targets.push({ x: f.x + f.width / 2, y: f.y + f.height / 2, color: '#ff4757', label: '🦊' });
+        } else if (f.stolenData) {
+            targets.push({ x: f.x + f.width / 2, y: f.y + f.height / 2, color: '#ffa502', label: '🦊' });
+        }
     });
     animals.forEach(a => {
-        if (!a.captured && a.type === 'golden') targets.push({ x: a.x + 20, y: a.y + 20, color: '#ffd700', label: '🌟' });
+        if (!a.captured && !a.carried && a.type === 'golden') {
+            targets.push({ x: a.x + a.width / 2, y: a.y + a.height / 2, color: '#ffd700', label: '🌟' });
+        }
     });
 
     targets.forEach(t => {
