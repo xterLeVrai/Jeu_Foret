@@ -2,7 +2,7 @@
 LEVELS.push({
     id: 3,
     nom: 'La veillée des trois lanternes',
-    resume: 'Allume les 3 lanternes, puis ramène les 6 animaux avant le lever du jour… sans te presser.',
+    resume: 'Allume les 3 lanternes, puis ramène les 6 animaux pour faire lever le jour. Prends ton temps.',
     consigne: 'Approche-toi d’une lanterne pour l’allumer !',
     regle: 'lanternes',
     but: 6,
