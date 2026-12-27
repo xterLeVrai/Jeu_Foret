@@ -1,57 +1,100 @@
-# Gare au Renard ! 🦊🌲
+# Gare au Renard !
 
-Jeu d'arcade 2D rétro et coloré en HTML5 Canvas et JavaScript pur.
+Jeu d'arcade 2D en pixel-art pour enfants, en HTML5 Canvas et JavaScript pur, sans aucune dépendance.
 
-Attrapez les animaux de la forêt et ramenez-les vite dans le poulailler avant que le renard ne vienne les dérober !
+Aidez Manon et son chien à ramener tout le monde à la maison, malgré le renard qui rôde.
 
----
+## Jouer
 
-## 🎮 Comment Jouer
+1. Double-cliquez sur `forest_game/index.html`. Aucune installation ni connexion n'est nécessaire.
+2. Choisissez l'un des trois niveaux, tous accessibles dès le départ.
+3. Entrez un prénom si vous le souhaitez, puis cliquez sur **Commencer l'aventure**.
 
-1. Double-cliquez sur `forest_game/index.html` (ou ouvrez-le dans votre navigateur préféré).
-2. Entrez votre nom ou pseudo.
-3. Appuyez sur **Entrée** ou cliquez sur **Commencer l'aventure 🌲**.
+## Les trois niveaux
 
----
+| Niveau | But | Particularités |
+| :--- | :--- | :--- |
+| **1. La clairière au matin** | Atteindre 30 points le plus vite possible | Un animal porté à la fois, poules d'or, éclairs de vitesse, renards voleurs |
+| **2. Le moulin des canetons** | Ramener les 6 canetons au nid | Ils suivent Manon à la file, 3 au maximum. Un retour partiel compte et reste acquis. Le renard inquiète la file et la ralentit, sans jamais la disperser |
+| **3. La veillée des trois lanternes** | Allumer 3 lanternes et ramener 6 animaux | Chaque lanterne fait sortir une poule et un lapin et ne s'éteint jamais. La lumière repousse les renards. La rivière gelée est un raccourci facultatif où l'on glisse un peu. Le jour se lève au sixième retour. Aucune limite de temps |
 
-## 🕹️ Commandes
+Chaque niveau garde ses propres meilleurs temps, sur l'appareil. Les anciens records restent ceux du niveau 1.
 
-| Action | Clavier (AZERTY / QWERTY) | Flèches | Manette USB | Écran tactile |
-| :--- | :--- | :--- | :--- | :--- |
-| **Se déplacer** | **Z Q S D** ou **W A S D** | **⬆️ ⬇️ ⬅️ ➡️** | Stick gauche ou croix directionnelle | Joystick virtuel |
-| **Siffler le chien (berger)** | Touche **E** ou **Espace** | - | Bouton **B / X / Y** | Bouton 🐕 |
-| **Pause / Reprendre** | Touche **P** ou **Échap** | - | Bouton **Start** (ou Select) | Bouton ⏸ |
-| **Valider le nom** | Touche **Entrée** | - | Bouton **A / Croix** | Bouton écran |
-| **Rejouer** | Bouton écran | - | Bouton **A / Croix** | Bouton écran |
+### Points du niveau 1
 
----
+| Action | Points |
+| :--- | :--- |
+| Lapin rapporté | 1 |
+| Poule rapportée | 2 |
+| Poule d'or rapportée (elle ne reste pas longtemps) | 10 |
+| Renard chassé par Manon en courant vers lui | 1 |
+| Animal volé | ses points sont perdus |
+| Animal repris au renard | ses points, moins 1 pour une poule, moins 3 pour une poule d'or |
 
-## 🎯 Objectif & Points
+L'aboiement du chien fait fuir le renard, mais ne rapporte pas de point.
 
-* **Objectif** : Atteindre **30 points** le plus vite possible pour inscrire son record au Panthéon des scores ! La joueuse ne porte qu'un seul animal à la fois : les points ne sont marqués qu'une fois l'animal rapporté au poulailler.
-* 🐕 **Chien de berger** : Sifflez-le (**E** / **Espace** / bouton HUD « Siffler le chien » / bouton 🐕 sur mobile / manette **B-X-Y**) pour qu'il aille chercher l'animal sauvage le plus proche (où qu'il soit sur la carte) et le ramène au poulailler en contournant les obstacles et en traversant les ponts. Vous pouvez ainsi rapporter deux animaux en même temps. Sifflez à nouveau pour le rappeler. Un message à l'écran confirme chaque action.
-* 🐇 **Lapin** : +1 point
-* 🐔 **Poule** : +2 points (avec caquètement sonore !)
-* 🌟 **Poule d'Or** : +10 points (très rapide et éphémère !)
-* ⚡ **Éclair jaune** : Bonus de super vitesse temporaire
-* 🦊 **Renard** : Fonce sur le poulailler et emporte visiblement l'un des animaux capturés dans ses pattes (vous perdez ses points, un message l'annonce) ! Heureusement, votre fidèle chien veille et aboie pour le faire fuir quand il approche. Faire fuir un renard (en le touchant ou grâce à l'aboiement du chien) rapporte **+1 point**. Si un renard réussit à voler un animal, **rattrapez-le avant qu'il ne sorte de la carte** pour le ramener au poulailler et récupérer ses points (avec un malus : **-1** pour une poule, **-3** pour une poule d'or, aucun malus pour un lapin) !
+### Le chien
 
----
+Sifflez-le : il rejoint l'animal le plus proche et le garde sur place.
 
-## 🎨 Graphismes & assets
+- Niveaux 1 et 3 : touchez l'animal gardé, et le chien le raccompagne au poulailler pendant que vous en cherchez un autre.
+- Niveau 2 : il veille sur un caneton caché jusqu'à votre arrivée.
 
-* **Kit pixel-art animé** : la joueuse, le chien, le renard, le lapin, la poule et la poule d'or sont dessinés en pixel-art 24×24 (chien 16×16) avec des animations dédiées (marche, course, saut, picorage, fuite...).
-* **Rendu net** : canvas HiDPI (1x/2x), pixels alignés sur la grille, décor de la clairière en WebP 1600×1200, sprites en planches PNG légères.
-* **Décor mis en cache** : le terrain statique (fond, sentiers, clairière, rives) est peint une seule fois dans un canvas hors-écran puis recopié par blit ; seuls la rivière, les ponts, la végétation et les nuages sont redessinés à chaque image.
-* **Ambiance & interface rétro** : haie forestière feuillue et assombrie sur les bords du monde, lucioles et rayons de soleil, panneaux et boutons pixel-art avec ombres dures, scanlines et vignette discrètes sur le canvas.
-* **Hors ligne** : les polices *Outfit* et *Pixelify Sans* (licence SIL OFL, voir `forest_game/assets/fonts/`) sont embarquées dans `style.css`, et tous les assets sont préchargés avant l'activation du bouton de démarrage.
-* Pour régénérer les planches de sprites après modification : `python3 forest_game/tools/generate_sprites.py` (nécessite Pillow).
+Sifflez à nouveau pour le rappeler.
 
----
+## Commandes
 
-## 🌐 Déploiement en ligne gratuit (GitHub Pages)
+| Action | Clavier | Manette | Écran tactile |
+| :--- | :--- | :--- | :--- |
+| Se déplacer | Flèches, ZQSD ou WASD | Stick gauche (progressif) ou croix | Joystick |
+| Siffler le chien | E ou Espace | B, X ou Y | Bouton Siffler |
+| Pause | P ou Échap | Start ou Select | Bouton pause |
+| Couper le son | M | - | Bouton haut-parleur |
+| Valider | Entrée | A | Toucher |
 
-Vous pouvez héberger le jeu gratuitement et y jouer directement en ligne depuis votre navigateur :
-1. Dans votre dépôt GitHub, allez dans l'onglet **Settings** > **Pages**.
-2. Sous **Build and deployment** > **Branch**, sélectionnez la branche `main` et le dossier `/root` (ou `/forest_game`).
-3. Cliquez sur **Save**. Votre jeu sera accessible en quelques instants à l'adresse : `https://<votre-pseudo>.github.io/<nom-du-repo>/forest_game/` !
+Le jeu se met en pause tout seul quand on quitte la fenêtre.
+
+## Réglages
+
+Ils se trouvent dans le menu et sur l'écran de pause, et sont conservés d'une partie à l'autre.
+
+- **Son** : tous les bruitages.
+- **Vibrations** : retours courts et doux à la manette (prise, dépôt, vol, lanterne, victoire), et sur les téléphones qui le permettent. Rien ne vibre en pause. Sans moteur de vibration, le jeu continue normalement.
+- **Mode calme** : ni secousse ni vibration, moins de mouvements à l'écran. Activé d'office si le système demande de réduire les animations.
+
+## Pour modifier le jeu
+
+Il n'y a pas d'étape de construction : modifiez un fichier, puis rechargez la page. Les scripts sont classiques (sans modules) pour que l'ouverture par double-clic fonctionne ; leur ordre est celui de `index.html`.
+
+| Fichier dans `forest_game/js` | Rôle |
+| :--- | :--- |
+| `base.js` | Écran, état commun, planches de sprites |
+| `pixelart.js` | Dessin des arbres, maisons, ponts, lanternes et canetons |
+| `niveaux/niveau1.js` à `niveau3.js` | Données de chaque niveau : chemins, eau, ponts, couleurs, objets |
+| `monde.js` | Placement des objets, collisions, recherche de chemin |
+| `decor.js`, `effets.js`, `rendu.js` | Peinture du terrain, lumière et particules, image finale |
+| `reglages.js` | Son, vibrations, mode calme |
+| `regles.js`, `canetons.js`, `lanternes.js` | Règles communes et niveau 1, niveau 2, niveau 3 |
+| `animaux.js`, `chien.js` | Animaux, renards, chien |
+| `commandes.js`, `simulation.js`, `main.js` | Entrées, pas de jeu à 60 par seconde, boucle principale |
+| `interface.js`, `sons.js` | Menus et records, bruitages |
+
+Le décor est entièrement original : il est généré par le code au lancement du niveau, sans image de fond. Pour régénérer les planches de personnages : `python3 forest_game/tools/generate_sprites.py` (nécessite Pillow).
+
+Les polices Outfit et Pixelify Sans (licence SIL OFL, voir `forest_game/assets/fonts/`) sont embarquées dans `style.css`.
+
+### Tests
+
+Avec Node.js, depuis ce dossier :
+
+```
+node --test tests
+```
+
+Les tests chargent les vrais scripts du jeu dans un navigateur factice. Ils vérifient les règles des trois niveaux, qu'un joueur simulé peut les gagner, qu'on ne gagne pas sans bouger, la pause, les records et les vibrations avec une manette simulée.
+
+## Mettre en ligne avec GitHub Pages
+
+1. Dans le dépôt GitHub, ouvrez **Settings** puis **Pages**.
+2. Sous **Branch**, choisissez `main` et le dossier `/ (root)`.
+3. Cliquez sur **Save**. Le jeu sera accessible à l'adresse `https://<votre-pseudo>.github.io/<nom-du-depot>/forest_game/`.
