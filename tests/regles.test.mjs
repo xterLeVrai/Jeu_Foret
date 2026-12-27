@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createGame, fakeGamepad } from './harness.mjs';
 import { playRace } from './bot.mjs';
 
+// Règles communes et niveau 1. Les niveaux 2 et 3 sont dans niveaux.test.mjs, les vibrations dans commandes.test.mjs.
+
 const MINUTES = 60 * 60;
 
 test('A1 : siffler sans bouger ne fait jamais gagner', () => {
@@ -104,7 +106,7 @@ test('A6 : la pause gèle temps, bonus, poule dorée, messages et météo', () =
     g.run(`powerups = [new PowerUp()]; animals.push(new Animal('golden')); speedBoostTimer = 200; showHudMessage('essai');`);
     g.step(5);
     g.press('KeyP');
-    const snap = () => g.run(`JSON.stringify([playTicks, elapsedTime, powerups.map(p => p.life), animals.map(a => [a.x, a.y, a.lifeTime]), speedBoostTimer, hudMessage.timer, weatherParticles.map(p => [p.x, p.y]), player.x, player.y, dog.x])`);
+    const snap = () => g.run(`JSON.stringify([playTicks, elapsedTime, powerups.map(p => p.life), animals.map(a => [a.x, a.y, a.lifeTime]), speedBoostTimer, hudMessage.timer, ambientTicks, player.x, player.y, dog.x])`);
     const before = snap();
     g.press('ArrowRight');
     g.step(1200);

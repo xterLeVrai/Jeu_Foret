@@ -77,6 +77,7 @@ export function createGame(options = {}) {
     const gamepads = options.gamepads || [];
     const vibrations = [];
     let now = 0;
+    if (options.touch) options.userActivation = options.userActivation ?? { hasBeenActive: true };
     const listen = (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); };
     const body = fakeElement('body');
     const document = {
@@ -97,7 +98,7 @@ export function createGame(options = {}) {
     };
     const env = {
         window, document, math, Math: math, Image: FakeImage, Audio: FakeAudio,
-        navigator: { getGamepads: () => gamepads, vibrate: p => { vibrations.push(p); return true; } },
+        navigator: { userActivation: options.userActivation, getGamepads: () => gamepads, vibrate: p => { vibrations.push(p); return true; } },
         localStorage: {
             getItem: k => (k in storage ? storage[k] : null),
             setItem: (k, v) => { storage[k] = String(v); }, removeItem: k => { delete storage[k]; }

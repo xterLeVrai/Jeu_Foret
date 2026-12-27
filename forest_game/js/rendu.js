@@ -1,339 +1,178 @@
-// Rendu
+// Rendu : monde trié par profondeur, lumière, flèches et mini-carte
 
-// --- MINI-MAP & OFF-SCREEN INDICATORS ---
-
+const MAP_W = 132;
+const MAP_H = 99;
 function drawMiniMap() {
-    const mapW = 160;
-    const mapH = 120;
-    const mapX = SCREEN_WIDTH - mapW - 14;
-    const mapY = 14;
-    const scaleX = mapW / WORLD_WIDTH;
-    const scaleY = mapH / WORLD_HEIGHT;
-
+    const mapX = SCREEN_WIDTH - MAP_W - 12;
+    const mapY = SCREEN_HEIGHT - MAP_H - 12;
+    const X = x => mapX + x * MAP_W / WORLD_WIDTH;
+    const Y = y => mapY + y * MAP_H / WORLD_HEIGHT;
+    const dot = (x, y, r, color, border) => {
+        ctx.beginPath();
+        ctx.arc(X(x), Y(y), r, 0, Math.PI * 2);
+        if (border) {
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = border;
+            ctx.stroke();
+        }
+        ctx.fillStyle = color;
+        ctx.fill();
+    };
     ctx.save();
-    // Background
-    ctx.fillStyle = 'rgba(14, 26, 18, 0.78)';
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-    ctx.lineWidth = 2;
+    ctx.fillStyle = '#0b1c13';
+    ctx.fillRect(mapX - 4, mapY - 4, MAP_W + 8, MAP_H + 8);
+    ctx.fillStyle = '#f0d59c';
+    ctx.fillRect(mapX - 2, mapY - 2, MAP_W + 4, MAP_H + 4);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(scene.mini, mapX, mapY, MAP_W, MAP_H);
+    if (level.lumiere === 'nuit') {
+        ctx.fillStyle = `rgba(30, 40, 110, ${0.42 * (1 - dawnLevel())})`;
+        ctx.fillRect(mapX, mapY, MAP_W, MAP_H);
+    }
     ctx.beginPath();
-    ctx.roundRect(mapX, mapY, mapW, mapH, 10);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.roundRect(mapX, mapY, mapW, mapH, 10);
+    ctx.rect(mapX, mapY, MAP_W, MAP_H);
     ctx.clip();
 
-    // River on minimap
-    ctx.fillStyle = 'rgba(41, 182, 246, 0.7)';
-    ctx.fillRect(mapX, mapY + river.y * scaleY, mapW, river.height * scaleY);
-
-    // Bridges on minimap
-    ctx.fillStyle = '#8d6e63';
-    bridges.forEach(b => {
-        ctx.fillRect(mapX + b.x * scaleX, mapY + b.y * scaleY, b.width * scaleX, b.height * scaleY);
-    });
-
-    // House & Coop
-    ctx.fillStyle = '#a29bfe';
-    ctx.fillRect(mapX + house.x * scaleX, mapY + house.y * scaleY, house.width * scaleX, house.height * scaleY);
-    ctx.fillStyle = '#f1c40f';
-    ctx.fillRect(mapX + coop.x * scaleX, mapY + coop.y * scaleY, coop.width * scaleX, coop.height * scaleY);
-
-    // Camera viewport frame
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(
-        mapX + camera.x * scaleX,
-        mapY + camera.y * scaleY,
-        SCREEN_WIDTH * scaleX,
-        SCREEN_HEIGHT * scaleY
-    );
-
-    // Animals
+    ctx.fillStyle = '#ffd35c';
+    ctx.strokeStyle = '#4a2818';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(X(coop.x + 20), Y(coop.y - 20), 9, 9);
+    ctx.fillRect(X(coop.x + 20), Y(coop.y - 20), 9, 9);
+    if (level.regle === 'lanternes') lanterns.forEach(l => dot(l.x, l.y, 3, l.lit ? '#ffc64a' : '#7d88b8', '#141a3c'));
+    if (level.regle === 'canetons') ducklings.forEach(d => { if (d.state !== 'nid') dot(d.x + 10, d.y + 10, 2.4, '#ffe14a', '#5a3a18'); });
     animals.forEach(a => {
         if (a.captured) return;
-        ctx.fillStyle = (a.type === 'golden') ? '#ffd700' : (a.type === 'chicken' ? '#ffffff' : '#fab1a0');
-        ctx.beginPath();
-        ctx.arc(mapX + (a.x + a.width / 2) * scaleX, mapY + (a.y + a.height / 2) * scaleY, a.type === 'golden' ? 3.5 : 2, 0, Math.PI * 2);
-        ctx.fill();
+        dot(a.x + 20, a.y + 20, a.type === 'golden' ? 3.5 : 2.2, { golden: '#ffd700', chicken: '#ffffff' }[a.type] || '#ffc9b0', 'rgba(30,20,20,.7)');
     });
-
-    // Foxes (red triangles when hunting, pulsing amber when fleeing with a stolen animal)
-    const mapPulse = 0.65 + Math.sin(Date.now() / 120) * 0.35;
     foxes.forEach(f => {
-        if (f.state !== 'hunting' && !f.stolenData) return;
-        const fx = mapX + (f.x + f.width / 2) * scaleX;
-        const fy = mapY + (f.y + f.height / 2) * scaleY;
-        ctx.fillStyle = f.stolenData ? `rgba(255, 195, 18, ${mapPulse})` : '#ff4757';
-        ctx.beginPath();
-        ctx.moveTo(fx, fy - (f.stolenData ? 5 : 4));
-        ctx.lineTo(fx - (f.stolenData ? 4.5 : 3.5), fy + (f.stolenData ? 4 : 3));
-        ctx.lineTo(fx + (f.stolenData ? 4.5 : 3.5), fy + (f.stolenData ? 4 : 3));
-        ctx.closePath();
-        ctx.fill();
+        if (f.state === 'hunting' || f.stolenData) dot(f.x + 24, f.y + 24, 3.4, f.stolenData ? '#ffb020' : '#ff4757', '#ffffff');
     });
-
-    // Player (bright green dot)
-    ctx.fillStyle = '#2ecc71';
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(
-        mapX + (player.x + player.width / 2) * scaleX,
-        mapY + (player.y + player.height / 2) * scaleY,
-        3.5, 0, Math.PI * 2
-    );
-    ctx.fill();
-    ctx.stroke();
-
+    dot(player.x + 24, player.y + 24, 3.6, '#2ecc71', '#ffffff');
     ctx.restore();
 }
 
+// Flèches au bord de l'écran : renards, poule d'or, refuge quand on ramène, lanterne à allumer, chien en mission
 function drawOffscreenAlerts() {
-    // Show subtle edge arrow if a hunting fox, fleeing thief fox or wild golden chicken is off-screen
     const targets = [];
+    const add = (x, y, color, icon) => targets.push({ x, y, color, icon });
     foxes.forEach(f => {
-        if (f.state === 'hunting') {
-            targets.push({ x: f.x + f.width / 2, y: f.y + f.height / 2, color: '#ff4757', label: '🦊' });
-        } else if (f.stolenData) {
-            targets.push({ x: f.x + f.width / 2, y: f.y + f.height / 2, color: '#ffa502', label: '🦊' });
-        }
+        if (f.stolenData) add(f.x + 24, f.y + 24, '#ffa502', '🦊');
+        else if (f.state === 'hunting') add(f.x + 24, f.y + 24, '#ff4757', '🦊');
     });
-    animals.forEach(a => {
-        if (!a.captured && !a.carried && a.type === 'golden') {
-            targets.push({ x: a.x + a.width / 2, y: a.y + a.height / 2, color: '#ffd700', label: '🌟' });
-        }
-    });
+    animals.forEach(a => { if (a.type === 'golden' && !a.captured && !a.carried) add(a.x + 20, a.y + 20, '#ffd700', '🌟'); });
+    if (carriedAnimal || line.length) add(coop.x + coop.width / 2, coop.y + 20, '#ffe9b0', '🏠');
+    if (level.regle === 'lanternes') {
+        const dark = lanterns.filter(l => !l.lit).sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y));
+        if (dark.length && !carriedAnimal) add(dark[0].x, dark[0].y - 30, '#ffc64a', '🏮');
+    }
+    if (dog && dog.herdTarget) add(dog.x + 16, dog.y + 16, '#bfeee0', '🐕');
 
-    targets.forEach(t => {
+    const pad = 28;
+    for (const t of targets) {
         const sx = t.x - camera.x;
         const sy = t.y - camera.y;
-        if (sx >= 20 && sx <= SCREEN_WIDTH - 20 && sy >= 20 && sy <= SCREEN_HEIGHT - 20) return;
-
+        if (sx >= 10 && sx <= SCREEN_WIDTH - 10 && sy >= 10 && sy <= SCREEN_HEIGHT - 10) continue;
         const angle = Math.atan2(sy - SCREEN_HEIGHT / 2, sx - SCREEN_WIDTH / 2);
-        const edgeX = Math.max(26, Math.min(SCREEN_WIDTH - 26, sx));
-        const edgeY = Math.max(26, Math.min(SCREEN_HEIGHT - 26, sy));
-
+        let x = clampTo(sx, pad, SCREEN_WIDTH - pad);
+        const y = clampTo(sy, pad, SCREEN_HEIGHT - pad);
+        // Ne pas passer sur la mini-carte
+        if (x > SCREEN_WIDTH - MAP_W - 40 && y > SCREEN_HEIGHT - MAP_H - 40) x = SCREEN_WIDTH - MAP_W - 42;
         ctx.save();
-        ctx.translate(edgeX, edgeY);
+        ctx.translate(Math.round(x), Math.round(y));
         ctx.fillStyle = t.color;
-        ctx.beginPath();
-        ctx.arc(0, 0, 14, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.font = '14px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(t.label, 0, 1);
-
-        // Directional pointer
+        ctx.strokeStyle = '#10231a';
+        ctx.lineWidth = 3;
+        ctx.save();
         ctx.rotate(angle);
-        ctx.fillStyle = t.color;
         ctx.beginPath();
-        ctx.moveTo(20, 0);
-        ctx.lineTo(13, -5);
-        ctx.lineTo(13, 5);
+        ctx.moveTo(25, 0);
+        ctx.lineTo(13, -8);
+        ctx.lineTo(13, 8);
         ctx.closePath();
+        ctx.stroke();
         ctx.fill();
         ctx.restore();
-    });
+        ctx.beginPath();
+        ctx.arc(0, 0, 16, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fill();
+        ctx.fillStyle = '#10231a';
+        ctx.font = "17px 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif";
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(t.icon, 0, 1);
+        ctx.restore();
+    }
+}
+
+function drawPlayer() {
+    const t = ambientTime();
+    // Sur la glace, sans pousser, Manon glisse debout
+    const anim = carriedAnimal ? (player.isMoving ? 'carryWalk' : 'carryIdle') : (player.isMoving ? 'walk' : 'idle');
+    drawShadow(player.x + 24, player.y + 45, 46);
+    if (speedBoostTimer > 0) {
+        ctx.fillStyle = 'rgba(255, 235, 90, 0.3)';
+        ctx.beginPath();
+        ctx.arc(player.x + 24, player.y + 26, 30, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    drawSprite('girl', anim, player.x, player.y, player.width, player.height, player.facingLeft, t);
+    if (carriedAnimal) carriedAnimal.draw();
 }
 
 function draw() {
-    ctx.clearRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-
-    // --- WORLD SPACE RENDERING (with camera offset, snapped to pixel grid) ---
+    if (!scene || scene.level !== level) {
+        ctx.fillStyle = '#10271a';
+        ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+        return;
+    }
+    const t = ambientTime(), night = level.lumiere === 'nuit', queue = [];
     ctx.save();
     ctx.translate(-Math.round(camera.x), -Math.round(camera.y));
+    drawTerrain();
+    footprints.forEach(f => f.draw());
+    dustParticles.forEach(d => d.draw());
 
-    drawWorldTerrain();
-    drawCloudShadows();
-    drawFoliage();
-
-    // Footprints & running dust on ground
-    footprints.forEach(fp => fp.draw());
-    dustParticles.forEach(dp => dp.draw());
-
-    // Coop glow, captured animals inside coop & Chimney smoke (over background.webp clearing)
-    drawCoopGlow();
-    animals.forEach(animal => {
-        if (animal.captured) animal.draw();
-    });
-    smokeParticles.forEach(p => p.draw());
-
-    // 2.5D Depth Sorting (Y-Sorting): obstacles, animals, foxes, powerups, dog & player
-    const time = Date.now() / 1000;
-    const renderables = [];
-
-    obstacles.forEach(obs => {
-        if (obs.x + obs.w < camera.x - 50 || obs.x > camera.x + SCREEN_WIDTH + 50 ||
-            obs.y + obs.h < camera.y - 50 || obs.y > camera.y + SCREEN_HEIGHT + 50) {
-            return;
-        }
-        renderables.push({
-            sortY: obs.y + obs.h - 4,
-            drawFn: () => drawSingleObstacle(obs, time)
-        });
-    });
-
-    animals.forEach(animal => {
-        if (animal.captured || animal.carried) return;
-        renderables.push({
-            sortY: animal.y + 44,
-            drawFn: () => {
-                drawShadow(animal.x, animal.y, animal.width || 40, animal.height || 40, 0.2);
-                animal.draw();
-            }
-        });
-    });
-
-    foxes.forEach(fox => {
-        renderables.push({
-            sortY: fox.y + fox.height,
-            drawFn: () => {
-                drawShadow(fox.x, fox.y, fox.width, fox.height, 0.2);
-                fox.draw();
-            }
-        });
-    });
-
-    powerups.forEach(p => {
-        renderables.push({
-            sortY: p.y + p.height,
-            drawFn: () => p.draw()
-        });
-    });
-
-    if (dog) {
-        renderables.push({
-            sortY: dog.y + dog.height,
-            drawFn: () => {
-                drawShadow(dog.x, dog.y, dog.width, dog.height, 0.2);
-                dog.draw();
-            }
-        });
+    // Du fond vers l'avant, selon la hauteur des pieds
+    const items = [];
+    const bodies = [player, ...line, ...animals.filter(a => !a.captured), ...foxes];
+    for (const o of world.objects) {
+        if (o.x + o.w < camera.x - 40 || o.x - o.w > camera.x + SCREEN_WIDTH + 40 || o.y < camera.y - 10 || o.y - o.h > camera.y + SCREEN_HEIGHT + 10) continue;
+        items.push([o.y, () => drawObject(o, t, bodies)]);
     }
-
-    const playerAnim = carriedAnimal
-        ? (player.isMoving ? 'carryWalk' : 'carryIdle')
-        : (player.isMoving ? 'walk' : 'idle');
-
-    renderables.push({
-        sortY: player.y + player.height,
-        drawFn: () => {
-            drawShadow(player.x, player.y, player.width, player.height, 0.3);
-            if (speedBoostTimer > 0) {
-                ctx.save();
-                ctx.shadowBlur = 14;
-                ctx.shadowColor = 'rgba(255, 225, 80, 0.95)';
-                drawSprite('girl', playerAnim, player.x, player.y, player.width, player.height, player.facingLeft, time);
-                ctx.restore();
-            } else {
-                drawSprite('girl', playerAnim, player.x, player.y, player.width, player.height, player.facingLeft, time);
-            }
-        }
-    });
-
-    // Carried animal drawn just after the player, held above her head
-    if (carriedAnimal) {
-        const heldAnimal = carriedAnimal;
-        renderables.push({
-            sortY: player.y + player.height + 2,
-            drawFn: () => heldAnimal.draw()
-        });
-    }
-
-    renderables.sort((a, b) => a.sortY - b.sortY);
-    renderables.forEach(item => item.drawFn());
-
-    drawBorder();
-
-    // World particles, lucioles & floating texts
-    particles.forEach(p => p.draw());
-    floatingTexts.forEach(ft => ft.draw());
-    drawFireflies();
-
+    const actor = (e, foot) => items.push([e.y + foot, () => e.draw()]);
+    animals.forEach(a => { if (!a.carried) actor(a, 38); });
+    foxes.forEach(f => actor(f, 44));
+    powerups.forEach(p => actor(p, 30));
+    if (level.regle === 'canetons') ducklings.forEach(d => actor(d, 18));
+    if (dog) actor(dog, 29);
+    items.push([player.y + 44, drawPlayer]);
+    items.sort((a, b) => a[0] - b[0]);
+    // De nuit, les personnages dessinés ici sont repris après l'obscurité avec un contour clair
+    if (night) nightQueue = queue;
+    items.forEach(item => item[1]());
+    nightQueue = null;
+    drawSmoke(t);
     ctx.restore();
 
-    // --- SCREEN SPACE RENDERING (HUD, Weather, Mini-map, Overlays) ---
-    drawSunbeams();
-    drawWeather();
+    if (level.lumiere === 'matin') drawMorning(t);
+    else if (level.lumiere === 'soir') drawEvening(t);
+    else drawNight(t, queue);
+    drawFloaters(t);
+    drawVignette();
 
-    if (isPlaying || isCountingDown) {
+    ctx.save();
+    ctx.translate(-Math.round(camera.x), -Math.round(camera.y));
+    particles.forEach(p => p.draw());
+    floatingTexts.forEach(f => f.draw());
+    ctx.restore();
+
+    if ((isPlaying || isCountingDown) && !gameWon) {
         drawOffscreenAlerts();
         drawMiniMap();
     }
-
-    // Update HTML HUD
-    hudScore.innerText = score;
-    hudTimer.innerText = (elapsedTime / 1000).toFixed(1) + "s";
-
-    if (isPaused) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-        ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-        ctx.fillStyle = '#f1c40f';
-        ctx.font = "bold 52px 'Pixelify Sans', Outfit, sans-serif";
-        ctx.textAlign = 'center';
-        ctx.fillText('PAUSE', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 20);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = "20px Outfit, sans-serif";
-        ctx.fillText('Appuyez sur P ou Échap pour reprendre la partie', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 + 30);
-        ctx.textAlign = 'left';
-    }
-
-    if (gameWon) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-        ctx.fillRect(0, SCREEN_HEIGHT / 2 - 60, SCREEN_WIDTH, 120);
-        ctx.fillStyle = '#FFD700';
-        ctx.font = "bold 46px 'Pixelify Sans', Outfit, sans-serif";
-        ctx.textAlign = 'center';
-        ctx.fillText('VICTOIRE ! Bravo ' + playerName, SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 + 16, SCREEN_WIDTH - 40);
-        ctx.textAlign = 'left';
-    }
-
-    if (isCountingDown) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-        ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-        ctx.fillStyle = 'white';
-        ctx.font = "bold 120px 'Pixelify Sans', Outfit, sans-serif";
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(countdown, SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2);
-        ctx.font = "bold 32px 'Pixelify Sans', Outfit, sans-serif";
-        ctx.fillText('PRÊT ?', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 100);
-        ctx.font = "20px Outfit, sans-serif";
-        ctx.fillStyle = '#a8e6cf';
-        ctx.fillText('Explore la forêt et ramène les animaux au poulailler !', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 + 100, SCREEN_WIDTH - 40);
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'alphabetic';
-    }
-
-    // Smooth fade-in transition
     if (screenFade > 0) {
         ctx.fillStyle = `rgba(14, 26, 18, ${screenFade})`;
         ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-    }
-
-    // Message temporaire (sifflet, manette, vol du renard...)
-    if (hudMessage.timer > 0) {
-        const alpha = Math.min(1, hudMessage.timer / 30);
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.font = "bold 17px Outfit, sans-serif";
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const boxW = Math.min(SCREEN_WIDTH - 24, ctx.measureText(hudMessage.text).width + 36);
-        const boxX = SCREEN_WIDTH / 2 - boxW / 2;
-        const boxY = SCREEN_HEIGHT - 66;
-        ctx.fillStyle = 'rgba(14, 26, 18, 0.9)';
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(boxX, boxY, boxW, 38, 12);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = hudMessage.color;
-        ctx.fillText(hudMessage.text, SCREEN_WIDTH / 2, boxY + 20);
-        ctx.restore();
     }
 }

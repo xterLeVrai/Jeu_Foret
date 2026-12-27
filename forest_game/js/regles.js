@@ -1,6 +1,8 @@
-// Règles : score, vols, livraisons
+// Règles : score, victoire, vols et livraisons. Chaque niveau désigne sa règle (level.regle) dans RULES.
+// Une règle fournit : init(), update() à chaque pas, whistleTargets() pour le chien, chip() pour le bandeau.
+const RULES = {};
+const rules = () => RULES[level.regle];
 
-// Central scoring helper: updates score, shows floating text and triggers victory
 function addScore(points, x, y, text, color = '#FFD700') {
     if (!points || gameWon) return;
     score += points;
@@ -15,38 +17,52 @@ function winGame() {
     victoryTicks = 0;
     victoryScreenShown = false;
     saveHighScore();
+    vibrate('victoire');
+    playVictorySound();
 }
+
+// Le niveau 3 laisse à l'aube le temps de se lever avant l'écran de victoire
+const victoryScreenDelay = () => (level.regle === 'lanternes' ? 300 : 120);
 
 // Après la victoire, seuls les effets visuels vivent encore
 function updateVictory() {
     victoryTicks++;
-    if (victoryTicks < VICTORY_SCREEN_DELAY && victoryTicks % 9 === 1) spawnFirework();
-    else if (Math.random() < 0.05) spawnFirework();
+    const delay = victoryScreenDelay();
+    if (victoryTicks < delay ? victoryTicks % (settings.calme ? 60 : 14) === 1 : Math.random() < 0.03) spawnFirework();
     updateEffects();
-    if (victoryTicks >= VICTORY_SCREEN_DELAY && !victoryScreenShown) {
+    if (victoryTicks >= delay && !victoryScreenShown) {
         victoryScreenShown = true;
         showVictoryScreen();
     }
 }
 
 // Libellés avec le bon article
-function animalWithArticle(type) {
-    return (type === 'rabbit' ? 'un ' : 'une ') + animalTypeLabel(type);
-}
-
+const isMasculine = type => type === 'rabbit' || type === 'duckling';
 function animalTypeLabel(type) {
-    if (type === 'golden') return "poule d'or";
-    if (type === 'chicken') return 'poule';
-    return 'lapin';
+    return { golden: "poule d'or", chicken: 'poule', duckling: 'caneton' }[type] || 'lapin';
 }
+function animalWithArticle(type) {
+    return (isMasculine(type) ? 'un ' : 'une ') + animalTypeLabel(type);
+}
+const plural = (n, word) => n + ' ' + word + (n > 1 ? 's' : '');
 
 function getRecoveryPenalty(type) {
+    if (level.regle !== 'course') return 0;
     if (type === 'golden') return 3;
     if (type === 'chicken') return 1;
     return 0;
 }
 
-// Recover an animal stolen by a fleeing fox (with a small point penalty)
+// Place un animal dans la cour du refuge
+function settleInYard(animal) {
+    const margin = 8;
+    animal.x = coop.x + margin + Math.random() * Math.max(0, coop.width - margin * 2 - animal.width);
+    animal.y = coop.y + margin + Math.random() * Math.max(0, coop.height - margin * 2 - animal.height);
+    animal.dx = (Math.random() - 0.5) * 0.5;
+    animal.dy = (Math.random() - 0.5) * 0.5;
+}
+
+// Reprend l'animal des pattes d'un renard en fuite (avec un petit malus au niveau 1)
 function recoverStolenAnimal(fox) {
     if (!fox || !fox.stolenData) return;
     const { type, penalty, recoveredPoints } = fox.stolenData;
@@ -57,61 +73,46 @@ function recoverStolenAnimal(fox) {
     rescued.captured = true;
     rescued.points = recoveredPoints;
     rescued.lifeTime = -1;
-    const margin = 8;
-    rescued.x = coop.x + margin + Math.random() * Math.max(0, coop.width - margin * 2 - rescued.width);
-    rescued.y = coop.y + margin + Math.random() * Math.max(0, coop.height - margin * 2 - rescued.height);
-    rescued.dx = (Math.random() - 0.5) * 0.5;
-    rescued.dy = (Math.random() - 0.5) * 0.5;
+    settleInYard(rescued);
     animals.push(rescued);
 
     const fx = fox.x + fox.width / 2;
     const fy = fox.y - 10;
-    const badge = penalty > 0 ? `+${recoveredPoints} (malus -${penalty})` : `+${recoveredPoints} 🦊`;
-    if (recoveredPoints > 0) {
-        addScore(recoveredPoints, fx, fy, badge, '#a8e6cf');
-    } else {
-        floatingTexts.push(new FloatingText(fx, fy, 'Récupéré ! (0 pt)', '#a8e6cf'));
-    }
-
-    spawnCaptureParticles(fox.x + fox.width / 2, fox.y + fox.height / 2);
+    vibrate('prise');
+    if (recoveredPoints > 0) addScore(recoveredPoints, fx, fy, `+${recoveredPoints}`, '#a8e6cf');
+    else floatingTexts.push(new FloatingText(fx, fy, 'Récupéré !', '#a8e6cf'));
+    spawnCaptureParticles(fx, fox.y + fox.height / 2);
     spawnCaptureParticles(coop.x + coop.width / 2, coop.y + coop.height / 2);
     playCaptureSound();
-    if (type === 'chicken' || type === 'golden') {
-        playChickenSound();
-    }
+    if (type !== 'rabbit') playChickenSound();
 
-    const ptLabel = recoveredPoints + ' point' + (recoveredPoints > 1 ? 's' : '');
-    const penaltyText = penalty > 0 ? ` (malus -${penalty})` : '';
-    showHudMessage(`🦊 ${type === 'rabbit' ? 'Lapin récupéré' : animalTypeLabel(type)[0].toUpperCase() + animalTypeLabel(type).slice(1) + ' récupérée'} ! +${ptLabel}${penaltyText}`, '#a8e6cf');
+    const label = animalTypeLabel(type);
+    const detail = level.regle === 'course' ? ` +${plural(recoveredPoints, 'point')}${penalty ? ` (malus -${penalty})` : ''}` : '';
+    showHudMessage(`🦊 ${label[0].toUpperCase() + label.slice(1)} ${isMasculine(type) ? 'récupéré' : 'récupérée'} !${detail}`, '#a8e6cf');
 }
 
-// Deliver a captured animal to the coop (player deposit or dog herding)
+// Livraison au refuge : par Manon, ou par le chien qui raccompagne un animal confié
 function deliverAnimalToCoop(animal, source = 'player') {
     if (dog && dog.herdTarget === animal) dog.herdTarget = null;
     animal.herded = false;
     animal.guarded = false;
     animal.carried = false;
     animal.captured = true;
-    animal.herdPath = [];
-    animal.herdStuckFrames = 0;
     animal.stuckFrames = 0;
     animal.escapeTimer = 0;
     if (animal.type === 'golden') animal.lifeTime = -1;
-    const margin = 8;
-    animal.x = coop.x + margin + Math.random() * Math.max(0, coop.width - margin * 2 - animal.width);
-    animal.y = coop.y + margin + Math.max(0, coop.height - margin * 2 - animal.height);
-    animal.dx = (Math.random() - 0.5) * 0.5;
-    animal.dy = (Math.random() - 0.5) * 0.5;
+    settleInYard(animal);
 
-    const prefix = (source === 'dog') ? '🐕 +' : '+';
-    addScore(animal.points, coop.x + coop.width / 2, coop.y - 10, prefix + animal.points, '#FFD700');
+    vibrate('depot');
+    addScore(animal.points, coop.x + coop.width / 2, coop.y - 10, (source === 'dog' ? '🐕 +' : '+') + animal.points);
     spawnCaptureParticles(coop.x + coop.width / 2, coop.y + coop.height / 2);
     playCaptureSound();
-    if (animal.type === 'chicken' || animal.type === 'golden') {
-        playChickenSound();
-    }
-    if (source === 'dog') {
-        showHudMessage("🐕 Le chien a ramené " + animalWithArticle(animal.type) + " ! +" + animal.points + " point" + (animal.points > 1 ? "s" : ""), "#a8e6cf");
+    if (animal.type !== 'rabbit') playChickenSound();
+    if (gameWon) return;
+    if (level.regle === 'lanternes') {
+        showHudMessage(`${source === 'dog' ? '🐕' : '🏠'} Bien rentré ! Encore ${plural(targetScore - score, 'animal').replace('animals', 'animaux')} à ramener.`, '#a8e6cf');
+    } else if (source === 'dog') {
+        showHudMessage(`🐕 Le chien a ramené ${animalWithArticle(animal.type)} ! +${plural(animal.points, 'point')}`, '#a8e6cf');
     }
 }
 
@@ -120,41 +121,49 @@ function deliverAnimalToCoop(animal, source = 'player') {
 const ACTIVE_PLAYER_TICKS = 45;
 function scareFoxAway(fox, byPlayer = false) {
     if (fox.state !== 'hunting') return;
-    fox.state = 'fleeing';
+    fox.flee();
     if (byPlayer && player.idleTicks < ACTIVE_PLAYER_TICKS) {
-        addScore(1, fox.x + fox.width / 2, fox.y - 6, '+1 🦊', '#ff9f43');
+        vibrate('prise');
+        if (level.regle === 'course') addScore(1, fox.x + fox.width / 2, fox.y - 6, '+1 🦊', '#ff9f43');
+        else floatingTexts.push(new FloatingText(fox.x + fox.width / 2, fox.y - 6, 'Ouste !', '#ff9f43'));
     }
     for (let i = 0; i < 6; i++) {
         const p = new Particle(fox.x + fox.width / 2, fox.y + fox.height / 2, '#ff9f43');
-        p.life = 22;
-        p.maxLife = 22;
+        p.life = p.maxLife = 22;
         particles.push(p);
     }
 }
 
-// Fallback waypoint for an animal herded by the dog to the coop (uses a bridge to cross the river)
-function getHerdedTarget(animal) {
-    const cx = animal.x + animal.width / 2;
-    const cy = animal.y + animal.height / 2;
-    const aligned = isInsideBridgeCorridor(animal.x, animal.width);
-    const isSouthOfRiver = cy > river.y + river.height / 2;
-    const isOnRiverBand = cy >= river.y - 26 && cy <= river.y + river.height + 16;
-
-    if (isSouthOfRiver || (isOnRiverBand && aligned)) {
-        let nearest = bridges[0];
-        let best = Infinity;
-        for (const b of bridges) {
-            const bx = b.x + b.width / 2;
-            const d = Math.abs(bx - cx);
-            if (d < best) { best = d; nearest = b; }
-        }
-        const bx = nearest.x + nearest.width / 2;
-        if (!aligned) {
-            // Rejoindre l'entrée sud du pont le plus proche (bien au sud de la berge)
-            return { x: bx, y: river.y + river.height + 40 };
-        }
-        // Traverser le pont vers le nord (bien au nord de la berge)
-        return { x: bx, y: river.y - 50 };
+function updateFoxes() {
+    for (let i = foxes.length - 1; i >= 0; i--) {
+        const fox = foxes[i];
+        fox.update();
+        if (gameWon) return;
+        if (!fox.gone) continue;
+        foxes.splice(i, 1);
+        if (fox.stolenData) rules().stolenGone(fox.stolenData.type);
     }
-    return { x: coop.x + coop.width / 2, y: coop.y + coop.height / 2 };
 }
+function spawnFox() {
+    foxes.push(new Fox());
+    playFoxSound();
+}
+
+// ---------- Niveau 1 : la course aux 30 points ----------
+RULES.course = {
+    init() { spawnAnimals(12); },
+    update() {
+        if (Math.random() < 0.008 && foxes.length < 3) spawnFox();
+        if (Math.random() < 0.0014) {
+            animals.push(new Animal('golden'));
+            playGoldenSound();
+        }
+        if (Math.random() < 0.0025 && powerups.length < 2) powerups.push(new PowerUp());
+        updateFoxes();
+        if (!gameWon && animals.filter(a => !a.captured).length <= 5) spawnAnimals(4 + Math.floor(Math.random() * 3));
+    },
+    whistleTargets: () => animals.filter(a => !a.captured && !a.carried && !a.herded && !a.guarded && !a.removed),
+    noTarget: 'Aucun animal à aller chercher !',
+    stolenGone(type) { showHudMessage(`🦊 Le renard s'est échappé avec ${animalWithArticle(type)}…`, '#ff9b8a'); },
+    chip: () => null
+};

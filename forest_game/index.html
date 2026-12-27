@@ -3,90 +3,116 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Gare au Renard ! 🦊</title>
     <link rel="icon" type="image/png" href="favicon.png">
-    <link rel="preload" href="assets/background.webp" as="image">
     <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
     <div id="game-container">
-        <h1 id="main-title">Gare au Renard ! 🦊</h1>
-
-        <div id="start-screen">
-            <div class="screen-content">
-                <h1>Bienvenue !</h1>
-                <p>Entrez votre nom pour commencer l'aventure</p>
-                <input type="text" id="player-name-input" placeholder="Votre nom" maxlength="15">
-                <button id="start-btn" onclick="startGame()" disabled>Chargement…</button>
-                <p style="font-size: 0.8em; margin-top: 20px; opacity: 0.7; line-height: 1.5;">
-                    🐇 Lapin = 1 | 🐔 Poule = 2 | 🌟 Or = 10 !<br>
-                    Attrapez un animal, puis rapportez-le au poulailler pour marquer !<br>
-                    <strong>Sifflet 🐕</strong> (<strong>E</strong> / <strong>Espace</strong> / manette <strong>B-X-Y</strong>) : le chien va chercher l'animal sauvage le plus proche et le ramène au poulailler.<br>
-                    Faire fuir un renard rapporte <strong>+1 point</strong> ! Si un renard vole un animal, rattrapez-le pour le récupérer (malus : <strong>-1</strong> poule, <strong>-3</strong> poule d'or).<br>
-                    Objectif : 30 points | Flèches, ZQSD / WASD, manette (stick/croix, A = valider, B/X/Y = siffler, Start = pause) ou joystick tactile<br>
-                    Touche <strong>P</strong> ou <strong>Échap</strong> = Pause | <strong>Entrée</strong> = Valider
-                </p>
-            </div>
-            <div id="high-scores" class="leaderboard-container">
-                <!-- High scores will be injected here -->
-            </div>
+        <div id="game-hud">
+            <div class="chip"><span id="hud-score-label" class="chip-label">Points</span><b id="hud-score">0</b><span id="hud-goal">/ 30</span></div>
+            <div class="chip hidden" id="hud-extra"><span id="hud-extra-label" class="chip-label"></span><b id="hud-extra-value"></b></div>
+            <div class="chip"><span class="chip-label">Temps</span><b id="hud-timer">0,0 s</b></div>
+            <span id="hud-level"></span>
+            <button type="button" class="tool wide whistle" onclick="whistleDog(); this.blur()" title="Siffler le chien (E ou Espace)">🐕 <span>Siffler</span></button>
+            <button type="button" class="tool" data-setting="son" aria-label="Son" title="Son (M)">🔊</button>
+            <button type="button" class="tool" id="pause-btn" onclick="togglePause()" aria-label="Pause" title="Pause (P)">⏸</button>
         </div>
 
-        <div id="victory-screen" class="hidden">
-            <div class="screen-content">
-                <h1 id="victory-title">VICTOIRE !</h1>
-                <p id="victory-msg">Félicitations !</p>
-                <div class="controls" style="margin-top: 30px;">
-                    <button onclick="startCountdown()"
-                        style="background: linear-gradient(135deg, #74b9ff, #0984e3);">Rejouer
-                        🔄</button>
-                    <button onclick="returnToMenu()" style="background: linear-gradient(135deg, #fdcb6e, #f39c12);">Menu
-                        Principal 👤</button>
-                </div>
-            </div>
-            <div id="victory-high-scores" class="leaderboard-container">
-                <!-- Reusing leaderboard display here -->
-            </div>
-        </div>
-
-        <div id="game-hud" class="hidden">
-            <div class="hud-top-row">
-                <div class="hud-item">
-                    <span class="hud-label">Score</span>
-                    <span id="hud-score" class="hud-value">0</span>
-                </div>
-                <div class="hud-item main">
-                    <span id="hud-game-title">Gare au Renard ! 🦊</span>
-                    <span class="hud-separator">|</span>
-                    <span id="hud-player-name">Joueur</span>
-                </div>
-                <div class="hud-item">
-                    <span class="hud-label">Temps</span>
-                    <span id="hud-timer" class="hud-value">0.0s</span>
-                </div>
-            </div>
-            <div class="hud-controls">
-                <button onclick="whistleDog()" class="hud-btn btn-whistle" title="Le chien ramène l'animal sauvage le plus proche au poulailler (touche E / Espace, manette B-X-Y)">🐕 Siffler le chien</button>
-                <button onclick="returnToMenu()" class="hud-btn btn-menu">Changer de joueur 👥</button>
-                <button onclick="startCountdown()" class="hud-btn btn-reset">Recommencer 🔄</button>
-            </div>
-        </div>
         <div id="canvas-wrapper">
-            <canvas id="gameCanvas" width="800" height="600"></canvas>
-            <div id="joystick" aria-hidden="true"><div id="joystick-knob"></div></div>
-            <button id="touch-whistle-btn" type="button" aria-label="Siffler le chien">🐕</button>
-            <button id="touch-pause-btn" type="button" aria-label="Pause">⏸</button>
+            <div id="view">
+                <canvas id="gameCanvas" width="800" height="600" role="img" aria-label="Carte du jeu"></canvas>
+                <div id="message" class="hidden" role="status" aria-live="polite"></div>
+                <div id="banner" class="hidden"><b id="banner-big"></b><span id="banner-text"></span></div>
+                <div id="loading" class="hidden"><b>Le décor se peint…</b><span id="loading-value"></span></div>
+            </div>
+        </div>
+
+        <div id="joystick" aria-hidden="true"><div id="joystick-knob"></div></div>
+        <button id="touch-whistle-btn" type="button" aria-label="Siffler le chien">🐕<span>Siffler</span></button>
+    </div>
+
+    <main id="start-screen" class="screen">
+        <div class="panel">
+            <h1>Gare au Renard !</h1>
+            <p class="lead">Aide Manon et son chien à ramener tout le monde à la maison.</p>
+            <div id="levels" role="group" aria-label="Choix du niveau">
+                <button type="button" class="level-card" data-level="1" aria-pressed="true"><canvas aria-hidden="true"></canvas><b>1. <span class="card-title"></span></b><span class="card-text"></span><span class="card-record"></span></button>
+                <button type="button" class="level-card" data-level="2" aria-pressed="false"><canvas aria-hidden="true"></canvas><b>2. <span class="card-title"></span></b><span class="card-text"></span><span class="card-record"></span></button>
+                <button type="button" class="level-card" data-level="3" aria-pressed="false"><canvas aria-hidden="true"></canvas><b>3. <span class="card-title"></span></b><span class="card-text"></span><span class="card-record"></span></button>
+            </div>
+            <div class="row">
+                <label for="player-name-input">Ton prénom</label>
+                <input type="text" id="player-name-input" placeholder="Manon" maxlength="15" autocomplete="off">
+                <button id="start-btn" type="button" onclick="startGame()" disabled>Chargement…</button>
+            </div>
+            <div class="row settings">
+                <button type="button" class="toggle" data-setting="son">Son</button>
+                <button type="button" class="toggle" data-setting="vibrations">Vibrations</button>
+                <button type="button" class="toggle" data-setting="calme">Mode calme</button>
+            </div>
+            <div class="columns">
+                <details open>
+                    <summary>Comment jouer</summary>
+                    <ul>
+                        <li><b>Se déplacer :</b> flèches, ZQSD, manette ou joystick à l'écran.</li>
+                        <li><b>Siffler le chien :</b> E, Espace, ou B, X, Y à la manette. Il va garder l'animal le plus proche : touche-le, et le chien le raccompagne.</li>
+                        <li><b>Rapporter :</b> touche un animal pour le porter jusqu'à la cour paillée du poulailler, marquée d'une enseigne.</li>
+                        <li><b>Renards :</b> cours vers eux pour les faire fuir. S'ils volent un animal, rattrape-les.</li>
+                        <li><b>Niveau 1 :</b> lapin 1 point, poule 2, poule d'or 10, renard chassé 1. Une poule reprise au renard rapporte 1 point de moins, une poule d'or 3 de moins.</li>
+                        <li><b>Pause :</b> P, Échap ou Start. <b>Son :</b> M.</li>
+                    </ul>
+                </details>
+                <section id="high-scores" class="scores"></section>
+            </div>
+        </div>
+    </main>
+
+    <div id="pause-screen" class="screen veil hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+        <div class="panel small-panel">
+            <h1 id="pause-title">Pause</h1>
+            <div class="stack">
+                <button type="button" id="resume-btn" onclick="setPaused(false)">Reprendre</button>
+                <button type="button" class="blue" onclick="startCountdown()">Recommencer</button>
+                <button type="button" class="gold" onclick="returnToMenu()">Menu</button>
+            </div>
+            <div class="row settings">
+                <button type="button" class="toggle" data-setting="son">Son</button>
+                <button type="button" class="toggle" data-setting="vibrations">Vibrations</button>
+                <button type="button" class="toggle" data-setting="calme">Mode calme</button>
+            </div>
         </div>
     </div>
+
+    <div id="victory-screen" class="screen veil hidden" role="dialog" aria-modal="true" aria-labelledby="victory-title">
+        <div class="panel small-panel">
+            <h1 id="victory-title">Bravo !</h1>
+            <p id="victory-msg" class="lead"></p>
+            <div class="row">
+                <button type="button" id="victory-next" onclick="playNextLevel()">Niveau suivant</button>
+                <button type="button" id="replay-btn" class="blue" onclick="startCountdown()">Rejouer</button>
+                <button type="button" class="gold" onclick="returnToMenu()">Menu</button>
+            </div>
+            <section id="victory-high-scores" class="scores"></section>
+        </div>
+    </div>
+
     <!-- Scripts classiques, dans cet ordre : le jeu s'ouvre par double-clic, sans installation -->
     <script src="js/base.js"></script>
+    <script src="js/pixelart.js"></script>
+    <script src="js/niveaux/niveau1.js"></script>
+    <script src="js/niveaux/niveau2.js"></script>
+    <script src="js/niveaux/niveau3.js"></script>
     <script src="js/monde.js"></script>
     <script src="js/decor.js"></script>
     <script src="js/effets.js"></script>
+    <script src="js/reglages.js"></script>
     <script src="js/regles.js"></script>
     <script src="js/animaux.js"></script>
+    <script src="js/canetons.js"></script>
+    <script src="js/lanternes.js"></script>
     <script src="js/sons.js"></script>
     <script src="js/chien.js"></script>
     <script src="js/interface.js"></script>

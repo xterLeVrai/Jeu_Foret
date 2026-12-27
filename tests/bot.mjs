@@ -55,3 +55,44 @@ export function playRace(game, maxTicks) {
     }`);
     return runner(bot, maxTicks, true);
 }
+// Niveau 2 : rejoindre le caneton caché le plus proche ; au nid dès que la file atteint `lineSize`.
+export function playDucklings(game, maxTicks, lineSize = 3) {
+    const bot = installBot(game);
+    return game.run(`(bot, maxTicks, lineSize) => {
+        let longest = 0;
+        for (let i = 0; i < maxTicks && !gameWon; i++) {
+            const hidden = ducklings.filter(d => d.state === 'cache');
+            if (line.length >= lineSize || !hidden.length) bot.goTo(coop.x + coop.width / 2, coop.y + coop.height / 2);
+            else { const d = bot.nearest(hidden); bot.goTo(d.x + 10, d.y - 4); }
+            const before = line.length, nest = ducklings.filter(d => d.state === 'nid').length;
+            update();
+            longest = Math.max(longest, line.length);
+            const after = ducklings.filter(d => d.state === 'nid').length;
+            if (after < nest) throw new Error('un caneton a quitté le nid');
+            if (line.length < before && after !== nest + before) throw new Error('un caneton a quitté la file');
+        }
+        bot.release();
+        return { won: gameWon, seconds: elapsedTime / 1000, score, longest };
+    }`)(bot, maxTicks, lineSize);
+}
+
+// Niveau 3 : allumer les lanternes, puis ramener les animaux un par un.
+export function playLanterns(game, maxTicks) {
+    const bot = installBot(game);
+    return game.run(`(bot, maxTicks) => {
+        for (let i = 0; i < maxTicks && !gameWon; i++) {
+            const lit = lanterns.filter(l => l.lit).length, dark = lanterns.filter(l => !l.lit);
+            const thief = foxes.find(f => f.stolenData && Math.hypot(f.x - player.x, f.y - player.y) < 260);
+            const free = bot.nearest(animals.filter(a => !a.captured && !a.herded && !a.carried));
+            if (carriedAnimal) bot.goTo(coop.x + coop.width / 2, coop.y + coop.height / 2);
+            else if (thief) bot.goTo(thief.x + 24, thief.y + 24);
+            else if (dark.length) { const l = dark.sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; bot.goTo(l.x, l.y + 34); }
+            else if (free) bot.goTo(free.x + 20, free.y + 20);
+            else bot.release();
+            update();
+            if (lanterns.filter(l => l.lit).length < lit) throw new Error('une lanterne s’est éteinte');
+        }
+        bot.release();
+        return { won: gameWon, seconds: elapsedTime / 1000, score, lit: lanterns.filter(l => l.lit).length };
+    }`)(bot, maxTicks);
+}

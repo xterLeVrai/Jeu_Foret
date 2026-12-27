@@ -1,634 +1,304 @@
-// Décor : végétation, terrain, rivière, ponts
+// Décor : le sol d'un niveau est peint une seule fois, par petites étapes, puis simplement recopié.
 
-function drawMushroomCluster(mx, my) {
-    // 2 small red-capped mushrooms with white spots matching background.webp
-    const caps = [
-        { dx: 0, dy: 0, r: 4.5 },
-        { dx: 7, dy: 2, r: 3.5 }
-    ];
-    caps.forEach(c => {
-        ctx.fillStyle = '#f5e6c8';
-        ctx.fillRect(mx + c.dx - 1.5, my + c.dy, 3, 4);
-        ctx.fillStyle = '#c0392b';
-        ctx.beginPath();
-        ctx.arc(mx + c.dx, my + c.dy, c.r, Math.PI, 0);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(mx + c.dx - 1.5, my + c.dy - c.r * 0.65, 1.5, 1.5);
-        ctx.fillRect(mx + c.dx + 0.8, my + c.dy - c.r * 0.45, 1.2, 1.2);
-    });
+let scene = null;        // décor prêt à l'emploi du niveau courant
+let scenePainter = null; // peinture en cours
+let sceneProgress = 0;
+
+function prepareScene() {
+    if (scene && scene.level === level) { scenePainter = null; return; }
+    if (scenePainter && scenePainter.level === level) return;
+    scene = null;
+    sceneProgress = 0;
+    scenePainter = paintScene(level, world);
+    scenePainter.level = level;
 }
-
-function drawPineTier(cx, topY, halfW, tierH, sway) {
-    // Dark pixel-art outline
-    ctx.fillStyle = '#0c2214';
-    ctx.beginPath();
-    ctx.moveTo(cx + sway, topY - 2);
-    ctx.lineTo(cx - halfW - 2, topY + tierH + 2);
-    ctx.lineTo(cx + halfW + 2, topY + tierH + 2);
-    ctx.closePath();
-    ctx.fill();
-
-    // Deep pine green base
-    ctx.fillStyle = '#144a26';
-    ctx.beginPath();
-    ctx.moveTo(cx + sway, topY);
-    ctx.lineTo(cx - halfW, topY + tierH);
-    ctx.lineTo(cx + halfW, topY + tierH);
-    ctx.closePath();
-    ctx.fill();
-
-    // Mid green lit left/center side
-    ctx.fillStyle = '#216b35';
-    ctx.beginPath();
-    ctx.moveTo(cx + sway, topY + 2);
-    ctx.lineTo(cx - halfW + 3, topY + tierH - 1);
-    ctx.lineTo(cx + halfW * 0.35, topY + tierH - 1);
-    ctx.closePath();
-    ctx.fill();
-
-    // Bright foliage highlight
-    ctx.fillStyle = '#328e48';
-    ctx.beginPath();
-    ctx.moveTo(cx + sway, topY + 3);
-    ctx.lineTo(cx - halfW * 0.45, topY + tierH * 0.65);
-    ctx.lineTo(cx + halfW * 0.1, topY + tierH * 0.65);
-    ctx.closePath();
-    ctx.fill();
-}
-
-function drawSingleObstacle(obs, time) {
-    ctx.save();
-    if (obs.type === 'tree') {
-        const cx = obs.x + obs.w / 2;
-        const baseY = obs.y + obs.h;
-
-        // Ground shadow
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-        ctx.beginPath();
-        ctx.ellipse(cx, baseY - 5, 26, 10, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Trunk with dark outline & bark shading
-        ctx.fillStyle = '#2c1810';
-        ctx.fillRect(cx - 8, baseY - 26, 16, 22);
-        ctx.fillStyle = '#6b4226';
-        ctx.fillRect(cx - 6, baseY - 25, 8, 19);
-        ctx.fillStyle = '#4e2e19';
-            ctx.fillRect(cx + 2, baseY - 25, 4, 19);
-
-            // 3 tiered pine layers matching background.webp style
-            const sway = Math.sin(time * 1.4 + obs.swayOffset) * 2.2;
-            drawPineTier(cx, obs.y + 34, 28, 30, sway * 0.4);
-            drawPineTier(cx, obs.y + 18, 22, 26, sway * 0.7);
-            drawPineTier(cx, obs.y + 3, 15, 22, sway);
-
-            if (obs.hasMushrooms) {
-                drawMushroomCluster(cx + 12, baseY - 7);
-            }
-        } else if (obs.type === 'rock') {
-            const cx = obs.x + obs.w / 2;
-            const by = obs.y + obs.h;
-
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
-            ctx.beginPath();
-            ctx.ellipse(cx, by - 3, 23, 8, 0, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Dark outline
-            ctx.fillStyle = '#1b2327';
-            ctx.beginPath();
-            ctx.moveTo(obs.x + 4, by - 5);
-            ctx.lineTo(obs.x + 9, obs.y + 9);
-            ctx.lineTo(obs.x + 25, obs.y + 3);
-            ctx.lineTo(obs.x + obs.w - 5, obs.y + 12);
-            ctx.lineTo(obs.x + obs.w - 3, by - 5);
-            ctx.closePath();
-            ctx.fill();
-
-            // Rock body
-            ctx.fillStyle = '#5f6c72';
-            ctx.beginPath();
-            ctx.moveTo(obs.x + 7, by - 7);
-            ctx.lineTo(obs.x + 11, obs.y + 11);
-            ctx.lineTo(obs.x + 25, obs.y + 5);
-            ctx.lineTo(obs.x + obs.w - 7, obs.y + 14);
-            ctx.lineTo(obs.x + obs.w - 5, by - 7);
-            ctx.closePath();
-            ctx.fill();
-
-            // Lit stone facet
-            ctx.fillStyle = '#8a99a0';
-            ctx.beginPath();
-            ctx.moveTo(obs.x + 11, obs.y + 12);
-            ctx.lineTo(obs.x + 25, obs.y + 6);
-            ctx.lineTo(obs.x + obs.w - 13, obs.y + 14);
-            ctx.lineTo(obs.x + 22, obs.y + 22);
-            ctx.closePath();
-            ctx.fill();
-
-            // Moss cap matching background.webp rocks
-            ctx.fillStyle = '#3b8c38';
-            ctx.beginPath();
-            ctx.ellipse(obs.x + 24, obs.y + 9, 11, 4.5, -0.1, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#66b850';
-            ctx.beginPath();
-            ctx.ellipse(obs.x + 22, obs.y + 8, 7, 2.5, -0.1, 0, Math.PI * 2);
-            ctx.fill();
-
-            if (obs.hasMushrooms) {
-                drawMushroomCluster(obs.x + obs.w - 10, by - 6);
-            }
-        } else {
-            // Pixel-art style berry bush
-            const cx = obs.x + obs.w / 2;
-            const by = obs.y + obs.h;
-
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
-            ctx.beginPath();
-            ctx.ellipse(cx, by - 4, 21, 7, 0, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Dark outline
-            ctx.fillStyle = '#0f2d19';
-            ctx.beginPath();
-            ctx.arc(obs.x + 15, obs.y + 23, 14, 0, Math.PI * 2);
-            ctx.arc(obs.x + 33, obs.y + 23, 14, 0, Math.PI * 2);
-            ctx.arc(obs.x + 24, obs.y + 14, 15, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Mid green
-            ctx.fillStyle = '#257038';
-            ctx.beginPath();
-            ctx.arc(obs.x + 15, obs.y + 22, 12, 0, Math.PI * 2);
-            ctx.arc(obs.x + 33, obs.y + 22, 12, 0, Math.PI * 2);
-            ctx.arc(obs.x + 24, obs.y + 14, 13, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Highlight clusters
-            ctx.fillStyle = '#3da352';
-            ctx.beginPath();
-            ctx.arc(obs.x + 15, obs.y + 18, 7, 0, Math.PI * 2);
-            ctx.arc(obs.x + 26, obs.y + 11, 8, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Red berries with shine
-            const berries = [[16, 18], [29, 14], [25, 25], [34, 21]];
-            berries.forEach(([bx, byOff]) => {
-                ctx.fillStyle = '#e74c3c';
-                ctx.beginPath();
-                ctx.arc(obs.x + bx, obs.y + byOff, 2.5, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.fillStyle = '#ffd1d1';
-                ctx.fillRect(obs.x + bx - 1, obs.y + byOff - 1.5, 1.2, 1.2);
-            });
-    }
-    ctx.restore();
-}
-
-// --- GRAPHICS & ATMOSPHERE ---
-
-// Dynamic Foliage across the entire world (grass, flowers, pebbles & mushrooms)
-let foliageItems = [];
-let riverDetails = { lilies: [], reeds: [] };
-
-function generateFoliage() {
-    foliageItems = [];
-    const types = ['grass', 'grass', 'flower', 'pebble', 'mushroom'];
-    for (let i = 0; i < 300; i++) {
-        const type = types[Math.floor(Math.random() * types.length)];
-        const x = 20 + Math.random() * (WORLD_WIDTH - 40);
-        const y = 20 + Math.random() * (WORLD_HEIGHT - 40);
-
-        if (rectsOverlap(x, y, 10, 10, house.x, house.y, house.width, house.height, 10)) continue;
-        if (rectsOverlap(x, y, 10, 10, coop.x, coop.y, coop.width, coop.height, 10)) continue;
-        if (rectsOverlap(x, y, 10, 10, 0, river.y, WORLD_WIDTH, river.height, 14)) continue;
-
-        let color;
-        let size = 3 + Math.random() * 5;
-        if (type === 'grass') {
-            color = `hsl(${115 + Math.random() * 25}, ${55 + Math.random() * 20}%, ${28 + Math.random() * 18}%)`;
-            size = 4 + Math.random() * 6;
-        } else if (type === 'flower') {
-            const flowerColors = ['#ff6b6b', '#feca57', '#ff9ff3', '#54a0ff', '#ffffff'];
-            color = flowerColors[Math.floor(Math.random() * flowerColors.length)];
-            size = 3 + Math.random() * 3;
-        } else if (type === 'mushroom') {
-            color = '#e74c3c';
-            size = 4;
-        } else {
-            color = `hsl(0, 0%, ${50 + Math.random() * 20}%)`;
-            size = 2 + Math.random() * 4;
+// Avance la peinture pendant un court instant ; renvoie vrai tant qu'il reste du travail
+function advanceScene(budgetMs = 24) {
+    if (!scenePainter) return false;
+    const end = performance.now() + budgetMs;
+    do {
+        const step = scenePainter.next();
+        if (step.done) {
+            scene = step.value;
+            scenePainter = null;
+            return false;
         }
-        foliageItems.push({ type, x, y, size, color, sway: Math.random() * Math.PI * 2 });
-    }
-
-    // Generate deterministic water lilies & riverbank reeds
-    riverDetails.lilies = [];
-    riverDetails.reeds = [];
-    for (let lx = 60; lx < WORLD_WIDTH - 60; lx += 135) {
-        const x = lx + (Math.random() - 0.5) * 60;
-        if (bridges.some(b => x > b.x - 25 && x < b.x + b.width + 25)) continue;
-        riverDetails.lilies.push({
-            x,
-            y: river.y + 18 + Math.random() * (river.height - 36),
-            r: 8 + Math.random() * 4,
-            angle: Math.random() * Math.PI * 2,
-            hasFlower: Math.random() < 0.45,
-            phase: Math.random() * Math.PI * 2
-        });
-    }
-    for (let rx = 30; rx < WORLD_WIDTH - 30; rx += 55) {
-        if (bridges.some(b => rx > b.x - 16 && rx < b.x + b.width + 16)) continue;
-        if (Math.random() < 0.65) {
-            riverDetails.reeds.push({
-                x: rx + (Math.random() - 0.5) * 20,
-                y: Math.random() < 0.5 ? river.y - 2 : river.y + river.height + 4,
-                phase: Math.random() * Math.PI * 2
-            });
-        }
-    }
-}
-
-function drawFoliage() {
-    const time = Date.now() / 1000;
-    foliageItems.forEach(item => {
-        if (item.x < camera.x - 20 || item.x > camera.x + SCREEN_WIDTH + 20 ||
-            item.y < camera.y - 20 || item.y > camera.y + SCREEN_HEIGHT + 20) {
-            return;
-        }
-
-        ctx.save();
-        if (item.type === 'grass') {
-            const sway = Math.sin(time * 1.5 + item.sway) * 2;
-            ctx.fillStyle = item.color;
-            ctx.beginPath();
-            ctx.moveTo(item.x, item.y);
-            ctx.lineTo(item.x - item.size / 3, item.y - item.size);
-            ctx.lineTo(item.x + sway, item.y - item.size * 1.5);
-            ctx.lineTo(item.x + item.size / 3, item.y - item.size);
-            ctx.closePath();
-            ctx.fill();
-        } else if (item.type === 'flower') {
-            ctx.strokeStyle = '#2d8a4e';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(item.x, item.y);
-            ctx.lineTo(item.x, item.y - item.size * 2);
-            ctx.stroke();
-
-            ctx.fillStyle = item.color;
-            ctx.beginPath();
-            ctx.arc(item.x, item.y - item.size * 2, item.size, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.fillStyle = '#ffd93d';
-            ctx.beginPath();
-            ctx.arc(item.x, item.y - item.size * 2, item.size * 0.4, 0, Math.PI * 2);
-            ctx.fill();
-        } else if (item.type === 'mushroom') {
-            drawMushroomCluster(item.x, item.y);
-        } else {
-            ctx.fillStyle = item.color;
-            ctx.beginPath();
-            ctx.ellipse(item.x, item.y, item.size, item.size * 0.6, 0, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        ctx.restore();
-    });
-}
-
-// --- DÉCOR : cache hors-écran du terrain statique ---
-// Le fond (dégradé, sentiers, clairière, rives et eau au repos) est peint une seule fois
-// dans un canvas hors-écran à la résolution d'affichage, puis recopié par simple blit.
-function buildTerrainCache() {
-    if (!bgImg || !bgImg.complete || bgImg.naturalWidth === 0) return false;
-    const dpr = renderDpr || 1;
-    const cache = document.createElement('canvas');
-    cache.width = WORLD_WIDTH * dpr;
-    cache.height = WORLD_HEIGHT * dpr;
-    const g = cache.getContext('2d');
-    if (!g) return false;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.imageSmoothingEnabled = false;
-    paintStaticTerrain(g);
-    terrainCanvas = cache;
-    terrainDpr = dpr;
+        sceneProgress = step.value;
+    } while (performance.now() < end);
     return true;
 }
 
-function paintStaticTerrain(g) {
-    // Rich forest meadow background matching background.webp palette
-    const bgGrad = g.createRadialGradient(
-        clearing.x + clearing.width / 2, clearing.y + clearing.height / 2, 300,
-        WORLD_WIDTH / 2, WORLD_HEIGHT / 2, 1100
-    );
-    bgGrad.addColorStop(0, '#2a6f33');
-    bgGrad.addColorStop(0.6, '#21592b');
-    bgGrad.addColorStop(1, '#163d1e');
-    g.fillStyle = bgGrad;
-    g.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
-
-    // Subtle meadow patches outside clearing for organic texture
-    g.save();
-    g.fillStyle = 'rgba(56, 142, 60, 0.22)';
-    for (let px = 80; px < WORLD_WIDTH; px += 190) {
-        for (let py = 80; py < WORLD_HEIGHT; py += 170) {
-            if (rectsOverlap(px, py, 90, 60, clearing.x, clearing.y, clearing.width, clearing.height)) continue;
-            g.beginPath();
-            g.ellipse(px + ((py * 13) % 40), py + ((px * 7) % 30), 55, 32, 0.2, 0, Math.PI * 2);
-            g.fill();
-        }
-    }
-    g.restore();
-
-    // Extended dirt paths connecting background.webp exits to the bridges & southern woods
-    g.save();
-    g.strokeStyle = '#8b5e3c';
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    g.lineWidth = 48;
-    g.beginPath();
-    // South exit from background.webp -> West Bridge -> South forest
-    g.moveTo(clearing.x + 158, clearing.y + clearing.height - 25);
-    g.quadraticCurveTo(555, clearing.y + clearing.height + 65, bridges[0].x + bridges[0].width / 2, river.y);
-    g.moveTo(bridges[0].x + bridges[0].width / 2, river.y + river.height);
-    g.quadraticCurveTo(530, river.y + river.height + 70, 420, 1150);
-    // East exit from background.webp -> East Bridge -> South-East forest
-    g.moveTo(clearing.x + clearing.width - 25, clearing.y + 372);
-    g.quadraticCurveTo(1235, clearing.y + 455, bridges[1].x + bridges[1].width / 2, river.y);
-    g.moveTo(bridges[1].x + bridges[1].width / 2, river.y + river.height);
-    g.quadraticCurveTo(1210, river.y + river.height + 70, 1340, 1150);
-    g.stroke();
-
-    // Lighter inner path highlight
-    g.strokeStyle = '#a0724d';
-    g.lineWidth = 30;
-    g.stroke();
-    g.restore();
-
-    // Central clearing (background.webp with house & coop)
-    if (bgImg && bgImg.complete && bgImg.naturalWidth !== 0) {
-        // Le décor est un raster lissé (suréchantillonné en 1600x1200) : lissage uniquement pour lui
-        g.imageSmoothingEnabled = true;
-        g.imageSmoothingQuality = 'high';
-        g.drawImage(bgImg, clearing.x, clearing.y, clearing.width, clearing.height);
-        g.imageSmoothingEnabled = false;
-
-        // Soft feathered edge blend so background.webp integrates seamlessly into the forest
-        const feather = 48;
-        g.save();
-        // Top fade
-        let gTop = g.createLinearGradient(0, clearing.y, 0, clearing.y + feather);
-        gTop.addColorStop(0, '#225b2b');
-        gTop.addColorStop(1, 'rgba(34, 91, 43, 0)');
-        g.fillStyle = gTop;
-        g.fillRect(clearing.x, clearing.y, clearing.width, feather);
-
-        // Bottom fade (skip around south path exit)
-        let gBot = g.createLinearGradient(0, clearing.y + clearing.height - feather, 0, clearing.y + clearing.height);
-        gBot.addColorStop(0, 'rgba(34, 91, 43, 0)');
-        gBot.addColorStop(1, '#235e2c');
-        g.fillStyle = gBot;
-        g.fillRect(clearing.x, clearing.y + clearing.height - feather, 115, feather);
-        g.fillRect(clearing.x + 205, clearing.y + clearing.height - feather, clearing.width - 205, feather);
-
-        // Left fade
-        let gLeft = g.createLinearGradient(clearing.x, 0, clearing.x + feather, 0);
-        gLeft.addColorStop(0, '#225b2b');
-        gLeft.addColorStop(1, 'rgba(34, 91, 43, 0)');
-        g.fillStyle = gLeft;
-        g.fillRect(clearing.x, clearing.y, feather, clearing.height);
-
-        // Right fade (skip around east path exit)
-        let gRight = g.createLinearGradient(clearing.x + clearing.width - feather, 0, clearing.x + clearing.width, 0);
-        gRight.addColorStop(0, 'rgba(34, 91, 43, 0)');
-        gRight.addColorStop(1, '#235e2c');
-        g.fillStyle = gRight;
-        g.fillRect(clearing.x + clearing.width - feather, clearing.y, feather, 330);
-        g.fillRect(clearing.x + clearing.width - feather, clearing.y + 415, feather, clearing.height - 415);
-        g.restore();
-    }
-
-    // Assombrissement progressif des bords du monde : profondeur de la lisière
-    const edgeShade = 56;
-    let edgeGrad = g.createLinearGradient(0, 0, 0, edgeShade);
-    edgeGrad.addColorStop(0, 'rgba(6, 21, 12, 0.55)');
-    edgeGrad.addColorStop(1, 'rgba(6, 21, 12, 0)');
-    g.fillStyle = edgeGrad;
-    g.fillRect(0, 0, WORLD_WIDTH, edgeShade);
-
-    edgeGrad = g.createLinearGradient(0, WORLD_HEIGHT - edgeShade, 0, WORLD_HEIGHT);
-    edgeGrad.addColorStop(0, 'rgba(6, 21, 12, 0)');
-    edgeGrad.addColorStop(1, 'rgba(6, 21, 12, 0.6)');
-    g.fillStyle = edgeGrad;
-    g.fillRect(0, WORLD_HEIGHT - edgeShade, WORLD_WIDTH, edgeShade);
-
-    edgeGrad = g.createLinearGradient(0, 0, edgeShade, 0);
-    edgeGrad.addColorStop(0, 'rgba(6, 21, 12, 0.5)');
-    edgeGrad.addColorStop(1, 'rgba(6, 21, 12, 0)');
-    g.fillStyle = edgeGrad;
-    g.fillRect(0, 0, edgeShade, WORLD_HEIGHT);
-
-    edgeGrad = g.createLinearGradient(WORLD_WIDTH - edgeShade, 0, WORLD_WIDTH, 0);
-    edgeGrad.addColorStop(0, 'rgba(6, 21, 12, 0)');
-    edgeGrad.addColorStop(1, 'rgba(6, 21, 12, 0.5)');
-    g.fillStyle = edgeGrad;
-    g.fillRect(WORLD_WIDTH - edgeShade, 0, edgeShade, WORLD_HEIGHT);
-
-    // Animated River: static part cached (earthy banks + water gradient)
-    g.save();
-    // Sandy/earthy riverbanks with dark trim
-    g.fillStyle = '#5c4b37';
-    g.fillRect(0, river.y - 8, WORLD_WIDTH, river.height + 16);
-    g.fillStyle = '#9c8562';
-    g.fillRect(0, river.y - 5, WORLD_WIDTH, river.height + 10);
-
-    // Water gradient
-    const waterGrad = g.createLinearGradient(0, river.y, 0, river.y + river.height);
-    waterGrad.addColorStop(0, '#1976d2');
-    waterGrad.addColorStop(0.5, '#29b6f6');
-    waterGrad.addColorStop(1, '#1565c0');
-    g.fillStyle = waterGrad;
-    g.fillRect(0, river.y, WORLD_WIDTH, river.height);
-
-    // Subtle dark edge under north bank
-    g.fillStyle = 'rgba(13, 45, 92, 0.35)';
-    g.fillRect(0, river.y, WORLD_WIDTH, 7);
-    g.restore();
+// Interpole une grandeur lisse calculée tous les 4 pixels
+function coarseField(fn) {
+    const W = WORLD_WIDTH / 4 + 1, H = WORLD_HEIGHT / 4 + 1, f = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) f[y * W + x] = fn(x * 4, y * 4);
+    return (x, y) => {
+        const cx = x >> 2, cy = y >> 2, u = (x & 3) / 4, v = (y & 3) / 4, i = cy * W + cx;
+        return (f[i] * (1 - u) + f[i + 1] * u) * (1 - v) + (f[i + W] * (1 - u) + f[i + W + 1] * u) * v;
+    };
 }
 
-// Éléments animés de la rivière (au-dessus de l'eau en cache)
-function drawRiverLife() {
-    const time = Date.now() / 1000;
-    ctx.save();
+const GROUND = { herbe: 0, chemin: 1, eau: 2, rive: 3, berge: 4, cour: 5 };
 
-    // Flowing water ripples
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-    ctx.lineWidth = 2;
-    for (let wx = ((time * 45) % 120) - 120; wx < WORLD_WIDTH; wx += 120) {
-        ctx.beginPath();
-        ctx.moveTo(wx, river.y + 22);
-        ctx.quadraticCurveTo(wx + 25, river.y + 16, wx + 50, river.y + 22);
-        ctx.stroke();
+function* paintScene(lvl, w) {
+    const W = WORLD_WIDTH, H = WORLD_HEIGHT, rnd = rngOf(lvl.graine + 500);
+    const waterAt = coarseField(lvl.eau);
+    yield 0.03;
+    const pathAt = coarseField((x, y) => pathDistance(lvl, x, y));
+    yield 0.08;
+    const forestAt = coarseField(lvl.foret);
 
-        ctx.beginPath();
-        ctx.moveTo(wx + 55, river.y + 49);
-        ctx.quadraticCurveTo(wx + 80, river.y + 55, wx + 105, river.y + 49);
-        ctx.stroke();
+    // Images des objets, partagées entre tous les objets d'un même genre
+    const images = new Map();
+    for (const o of w.objects) {
+        const key = o.kind + (o.length ? o.length : '');
+        if (images.has(key)) continue;
+        if (o.kind === 'cloture') images.set(key, [fencePix(o.length, lvl.neige)]);
+        else if (o.kind === 'clotureV') images.set(key, [fenceSidePix(o.length, lvl.neige)]);
+        else images.set(key, Array.from({ length: KINDS[o.kind].n }, (_, i) => KINDS[o.kind].make(lvl.graine * 13 + i * 7 + 1, lvl, i)));
+        yield 0.08 + 0.1 * (images.size / 14);
     }
 
-    // Water lilies
-    riverDetails.lilies.forEach(lily => {
-        if (lily.x < camera.x - 30 || lily.x > camera.x + SCREEN_WIDTH + 30) return;
-        const bobY = Math.sin(time * 2 + lily.phase) * 1.5;
-        ctx.save();
-        ctx.translate(lily.x, lily.y + bobY);
-        ctx.rotate(lily.angle);
-        ctx.fillStyle = '#1b5e20';
-        ctx.beginPath();
-        ctx.arc(0, 0, lily.r + 1.5, 0.25, Math.PI * 2 - 0.25);
-        ctx.lineTo(0, 0);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.fillStyle = '#4caf50';
-        ctx.beginPath();
-        ctx.arc(0, 0, lily.r, 0.3, Math.PI * 2 - 0.3);
-        ctx.lineTo(0, 0);
-        ctx.closePath();
-        ctx.fill();
-
-        if (lily.hasFlower) {
-            ctx.fillStyle = '#ffb6c1';
-            ctx.beginPath();
-            ctx.arc(-1, -1, 3.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#fff59d';
-            ctx.beginPath();
-            ctx.arc(-1, -1, 1.5, 0, Math.PI * 2);
-            ctx.fill();
+    const base = makeCanvas(W, H), g = base.getContext('2d'), im = g.createImageData(W, H), b = new Uint32Array(im.data.buffer);
+    const light = new Float32Array(W * H), mat = new Uint8Array(W * H);
+    const yard = lvl.refuge;
+    const warm = lvl.dore, snow = lvl.neige, ice = lvl.glace;
+    for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+            const i = y * W + x, rough = (noise2(x / 9, y / 9) - 0.5) * 13 + (hash2(x >> 1, y >> 1) - 0.5) * 4;
+            const wd = waterAt(x, y), pd = pathAt(x, y) + rough, bd = dither(x, y);
+            if (wd > 0) {
+                mat[i] = GROUND.eau;
+                const up = y > 9 ? waterAt(x, y - 9) : 9;
+                if ((up <= 0 && !ice) || up <= -2) {
+                    b[i] = shade(lvl.berge, up < -5 ? 2.7 + bd + hash2(x >> 1, y >> 2) : 1.2 + bd + hash2(x >> 2, y));
+                    mat[i] = GROUND.berge;
+                    continue;
+                }
+                let v = (ice ? 3.7 : 3.3) - Math.min(wd / (warm ? 30 : 16), 2.2) * (ice ? 0.75 : 0.9) + (noise2(x / 60, y / 9) - 0.5) * 2.1 + bd * 0.9;
+                if (warm) v += clampTo((noise2(x / 170 + 2, y / 46) - 0.44) * 7, 0, 3.1) - 0.7;
+                if (y > 16 && waterAt(x, y - 14) <= 0) v -= 1.2;
+                if (wd < 2.4) v += 1.8;
+                if (ice) {
+                    const crack = Math.abs(noise2(x / 34 + 5, y / 19) - 0.5);
+                    if (crack < 0.012) v = 5.4;
+                    else if (((x * 2 + y * 5 + (noise2(x / 50, y / 50) * 90 | 0)) % 97) < 1 && hash2(x >> 4, y >> 3) > 0.55) v += 1.4;
+                    if (noise2(x / 40 + 40, y / 22) > 0.67) v = 4.6 + bd;
+                }
+                b[i] = shade(lvl.eauTeintes, v);
+                continue;
+            }
+            if (wd > -5 + rough * 0.18 && !snow) {
+                mat[i] = GROUND.rive;
+                b[i] = shade(lvl.berge, 2.6 + wd * 0.25 + bd + hash2(x >> 1, y >> 1) * 0.9);
+                continue;
+            }
+            // Cour paillée du refuge
+            const yd = Math.max(Math.abs(x - yard.x) - 70, Math.abs(y - yard.y - 30) - 42) + rough * 0.35;
+            if (yd < 0) {
+                mat[i] = GROUND.cour;
+                const straw = hash2((x + (y & 1)) >> 2, y);
+                b[i] = straw > 0.45 ? shade(PAL.straw, 1.5 + straw * 2.4 + bd - (yd > -4 ? 1.4 : 0)) : shade(lvl.terre, 2 + straw * 2 + bd);
+                if (snow && noise2(x / 12, y / 9) > 0.62) b[i] = shade(PAL.snow, 3.6 + bd + straw);
+                continue;
+            }
+            if (pd < 0) {
+                mat[i] = GROUND.chemin;
+                let v = 2.6 + (noise2(x / 22, y / 13) - 0.5) * 1.9 + bd * 0.8 + (hash2(x >> 1, y >> 1) - 0.5) * 0.7;
+                if (pd > -3.5) v -= 1.5;
+                if (hash2((x + 3) >> 2, (y + 1) >> 1) > 0.972) v += 1.5;
+                b[i] = shade(lvl.terre, v);
+                continue;
+            }
+            const l = clampTo((fbm2(x / 150, y / 120) - 0.5) * 2.1 + (noise2(x / 30, y / 24) - 0.5) * 0.8 + lvl.clarte - forestAt(x, y) * (snow ? 0.24 : 0.34), 0.05, 1);
+            light[i] = l;
+            b[i] = shade(lvl.sol, l * (snow ? 2.5 : 4.3) + (snow ? 3 : 0) + bd * (snow ? 0.85 : 0.6));
         }
-        ctx.restore();
-    });
-
-    // Riverbank reeds swaying in the breeze
-    riverDetails.reeds.forEach(reed => {
-        if (reed.x < camera.x - 20 || reed.x > camera.x + SCREEN_WIDTH + 20) return;
-        const sway = Math.sin(time * 2 + reed.phase) * 3;
-        ctx.strokeStyle = '#2e7d32';
-        ctx.lineWidth = 2;
-        for (let k = -1; k <= 1; k++) {
-            ctx.beginPath();
-            ctx.moveTo(reed.x + k * 4, reed.y);
-            ctx.lineTo(reed.x + k * 5 + sway, reed.y - 14 - Math.abs(k) * 2);
-            ctx.stroke();
-        }
-        // Cattail head
-        ctx.fillStyle = '#5d4037';
-        ctx.fillRect(reed.x + sway - 1.5, reed.y - 15, 3, 5);
-    });
-    ctx.restore();
-}
-
-// Detailed Pixel-Art Wooden Bridges (par-dessus l'eau animée)
-function drawBridges() {
-    bridges.forEach(b => {
-        ctx.save();
-        // Water shadow beneath bridge
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
-        ctx.fillRect(b.x + 6, b.y + 8, b.width, b.height);
-
-        // Dark bridge outline
-        ctx.fillStyle = '#3e2723';
-        ctx.fillRect(b.x - 3, b.y - 2, b.width + 6, b.height + 4);
-
-        // Alternating wooden planks with nails
-        const plankH = 11;
-        let idx = 0;
-        for (let py = b.y; py < b.y + b.height; py += plankH) {
-            const h = Math.min(plankH - 1, b.y + b.height - py);
-            ctx.fillStyle = (idx % 2 === 0) ? '#9e704c' : '#8a5d3b';
-            ctx.fillRect(b.x, py, b.width, h);
-            ctx.fillStyle = '#4e342e';
-            ctx.fillRect(b.x, py + h, b.width, 1.5);
-
-            // Plank nails
-            ctx.fillStyle = '#3e2723';
-            ctx.fillRect(b.x + 10, py + 3, 2, 2);
-            ctx.fillRect(b.x + b.width - 12, py + 3, 2, 2);
-            idx++;
-        }
-
-        // Side rails & corner posts
-        ctx.fillStyle = '#5d4037';
-        ctx.fillRect(b.x - 5, b.y, 9, b.height);
-        ctx.fillRect(b.x + b.width - 4, b.y, 9, b.height);
-
-        const posts = [
-            [b.x - 6, b.y - 3],
-            [b.x + b.width - 6, b.y - 3],
-            [b.x - 6, b.y + b.height - 9],
-            [b.x + b.width - 6, b.y + b.height - 9]
-        ];
-        posts.forEach(([px, py]) => {
-            ctx.fillStyle = '#3e2723';
-            ctx.fillRect(px, py, 12, 12);
-            ctx.fillStyle = '#b5845d';
-            ctx.fillRect(px + 2, py + 2, 8, 8);
-        });
-        ctx.restore();
-    });
-}
-
-function drawWorldTerrain() {
-    if ((!terrainCanvas || terrainDpr !== renderDpr) && bgImg.complete && bgImg.naturalWidth !== 0) {
-        buildTerrainCache();
+        if (y % 24 === 23) yield 0.18 + 0.5 * (y / H);
     }
 
-    if (terrainCanvas) {
-        // Blit 1:1 de la portion visible du décor statique (pixels alignés, aucun lissage)
-        const sx = Math.max(0, Math.floor(camera.x) - 2);
-        const sy = Math.max(0, Math.floor(camera.y) - 2);
-        const sw = Math.min(WORLD_WIDTH - sx, Math.ceil(SCREEN_WIDTH) + 4);
-        const sh = Math.min(WORLD_HEIGHT - sy, Math.ceil(SCREEN_HEIGHT) + 4);
-        if (sw > 0 && sh > 0) {
-            ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(
-                terrainCanvas,
-                sx * terrainDpr, sy * terrainDpr, sw * terrainDpr, sh * terrainDpr,
-                sx, sy, sw, sh
-            );
+    const put = (x, y, c) => { if (x >= 0 && x < W && y >= 0 && y < H) b[y * W + x] = c; };
+    const stamp = (x, y, rows, colors) => rows.forEach((row, j) => [...row].forEach((c, k) => { if (c !== ' ' && colors[c]) put(x + k, y + j, colors[c]); }));
+
+    // Brins d'herbe, dessinés de haut en bas : ils donnent la matière de la prairie
+    if (!snow) {
+        for (let y = 2; y < H; y += 3) {
+            for (let x0 = 0; x0 < W; x0 += 3) {
+                const x = x0 + (rnd() * 3 | 0), i = y * W + x;
+                if (x >= W || mat[i] !== GROUND.herbe || rnd() < 0.14) continue;
+                const l = light[i] * 4.5 + (rnd() - 0.45) * 1.9, h = 3 + rnd() * 4 | 0, tip = l + 0.8, lean = rnd() < 0.25 ? (rnd() < 0.5 ? -1 : 1) : 0;
+                for (let q = 0; q < h; q++) put(x + (q > h - 3 ? lean : 0), y - q, shade(lvl.sol, q >= h - 2 ? tip : l - (q === 0 ? 1 : 0)));
+            }
+            if (y % 72 === 2) yield 0.68 + 0.12 * (y / H);
         }
     } else {
-        // Avant le chargement du décor : fond uni en attendant le cache
-        ctx.fillStyle = '#21592b';
-        ctx.fillRect(camera.x, camera.y, SCREEN_WIDTH, SCREEN_HEIGHT);
+        for (let i = 0; i < 2600; i++) {
+            const x = rnd() * W | 0, y = rnd() * H | 0;
+            if (mat[y * W + x]) continue;
+            if (rnd() < 0.55) { put(x, y, lvl.sol[6]); put(x + 1, y, lvl.sol[6]); }
+            else if (rnd() < 0.22) for (let k = 0; k < 4; k++) for (let q = 0; q < 4 + rnd() * 4; q++) put(x + k * 2 + (q > 3 ? k - 1 : 0), y - q, rgb32(k & 1 ? '#6f7f9f' : '#8a93a8'));
+        }
     }
-
-    drawRiverLife();
-    drawBridges();
+    // Fleurs par massifs, champignons, touffes
+    const mushroom = { o: rgb32('#3b1420'), r: rgb32('#d8392f'), w: rgb32('#fff3e4'), s: rgb32('#e8d3b0') };
+    const flowerColors = lvl.fleurs.map(rgb32);
+    for (let i = 0; i < (snow ? 0 : 1700); i++) {
+        const x = rnd() * W | 0, y = rnd() * (H - 12) | 0, i0 = y * W + x;
+        if (mat[i0] || waterAt(x, y) > -16 || pathAt(x, y) < 9) continue;
+        if (noise2(x / 70 + 50, y / 70) > 0.52) {
+            const c = flowerColors[(noise2(x / 90, y / 90 + 70) * flowerColors.length * 1.4 | 0) % flowerColors.length], n = 1 + rnd() * 3 | 0;
+            for (let q = 0; q < n; q++) stamp(x + (rnd() * 16 | 0), y + (rnd() * 10 | 0), [' a ', 'aba', ' a ', ' g '], { a: c, b: rgb32('#ffc83a'), g: lvl.sol[0] });
+        } else if (rnd() < 0.15 * lvl.champignons) {
+            stamp(x, y, ['  oooo  ', ' orrwro ', 'orwrrrro', 'orrrrwro', ' oossoo ', '   ss   ', '   ss   '], mushroom);
+        } else if (rnd() < 0.4) {
+            for (let k = 0; k < 7; k++) {
+                const h = 5 + rnd() * 6 | 0;
+                for (let q = 0; q < h; q++) put(x + k * 2 + (q > h / 2 ? (k < 3 ? -1 : k > 3 ? 1 : 0) : 0), y - q, shade(lvl.sol, 1.4 + q / h * 3.6 + light[i0] * 1.6));
+            }
+        }
+    }
+    yield 0.84;
+    const deckHit = (x, y, p) => lvl.ponts.some(d => x > d[0] - p && x < d[0] + d[2] + p && y > d[1] - p && y < d[1] + d[3] + p);
+    if (lvl.vegetation.nenuphars) for (let i = 0; i < 700; i++) {
+        const x = rnd() * W | 0, y = rnd() * H | 0, w0 = waterAt(x, y);
+        if (w0 < 12 || w0 > 62 || deckHit(x, y, 16) || noise2(x / 60 + 20, y / 60) < 0.52) continue;
+        const r = 5 + rnd() * 5;
+        for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) {
+            const e = u * u + v * v * 2.4;
+            if (e > r * r || (u > 0 && Math.abs(v) < u * 0.35)) continue;
+            put(x + u | 0, (y + v) | 0, shade(warm ? PAL.marsh : PAL.leaf, e > r * r * 0.7 ? 1 : 2.8 - v / r + hash2(x + u | 0, y + v | 0)));
+        }
+        if (rnd() < 0.35) stamp(x - 3, y - 4, ['  a  ', ' aba ', 'abcba', ' aba '], { a: rgb32('#ff9db5'), b: rgb32('#ffd9e2'), c: rgb32('#ffd84d') });
+    }
+    // Ombres portées : une seule par objet, déjà dans le sol
+    const long = warm ? 1.9 : 1;
+    for (const o of w.objects) {
+        if (o.kind === 'roseaux' || o.kind === 'clotureV') continue;
+        const flat = o.kind === 'cloture', sw = o.w * (o.building ? 0.52 : flat ? 0.5 : o.kind === 'lanterne' ? 0.7 : 0.44), sh = clampTo(o.h * 0.13, 5, 17), ox = flat ? 0 : sw * 0.26 * long;
+        for (let v = -sh; v <= sh; v++) for (let u = -sw; u <= sw * long; u++) {
+            const X = o.x + o.dx + u + ox * 0.3 | 0, Y = o.y - 3 + v | 0;
+            if (X < 0 || X >= W || Y < 0 || Y >= H) continue;
+            const e = (u < 0 ? u / sw : u / (sw * long)) ** 2 + (v / sh) ** 2 + dither(X, Y) * 0.4;
+            if (e < 0.9 && mat[Y * W + X] !== GROUND.eau) b[Y * W + X] = darken(b[Y * W + X], snow ? 0.78 : 0.66);
+        }
+    }
+    yield 0.9;
+    // Lisière du monde
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const d = Math.min(x, y, W - x, H - y);
+        if (d < 34 && d + dither(x, y) * 18 + (hash2(x >> 2, y >> 2) - 0.5) * 12 < 17) b[y * W + x] = darken(b[y * W + x], 0.55);
+    }
+    g.putImageData(im, 0, 0);
+    yield 0.94;
+    if (lvl.potager) {
+        const [x, y, cols, rows] = lvl.potager, plot = gardenPix(cols, rows, snow);
+        g.drawImage(plot, x - (plot.width >> 1), y - (plot.height >> 1));
+    }
+    for (const [x, y, dw, dh, vertical] of lvl.ponts) {
+        g.fillStyle = 'rgba(5, 15, 30, 0.42)';
+        g.fillRect(x + 7, y + 9, dw, dh);
+        g.drawImage(deckPix(dw, dh, vertical, snow), x, y);
+    }
+    // Reflets animés et masque de la glace
+    const glints = [];
+    for (let i = 0; i < 12000 && glints.length < 640; i++) {
+        const x = rnd() * W | 0, y = rnd() * H | 0;
+        if (mat[y * W + x] === GROUND.eau && waterAt(x, y) > 8 && !deckHit(x, y, 10)) glints.push([x, y, 4 + rnd() * 12 | 0, rnd() * 6.28, rnd()]);
+    }
+    let iceMask = null;
+    if (ice) {
+        iceMask = makeCanvas(W / 2, H / 2);
+        const k = iceMask.getContext('2d'), m = k.createImageData(W / 2, H / 2);
+        for (let y = 0; y < H / 2; y++) for (let x = 0; x < W / 2; x++) if (mat[y * 2 * W + x * 2] === GROUND.eau) m.data[(y * W / 2 + x) * 4 + 3] = 255;
+        k.putImageData(m, 0, 0);
+        for (const [x, y, dw, dh] of lvl.ponts) k.clearRect(x / 2 - 3, y / 2 - 3, dw / 2 + 6, dh / 2 + 6);
+    }
+    // Miniature de la carte
+    const mini = makeCanvas(160, 120), mk = mini.getContext('2d');
+    mk.imageSmoothingEnabled = true;
+    mk.imageSmoothingQuality = 'high';
+    mk.drawImage(base, 0, 0, 160, 120);
+    yield 0.97;
+    // Brume et ombres de nuages, à partir d'un bruit qui se répète sans couture
+    const fog = pixelCanvas(256, 256, (x, y) => {
+        const f = (a, c) => fbm2(a / 38, c / 20), u = x / 256, v = y / 256;
+        const n = (f(x, y) * (1 - u) + f(x - 256, y) * u) * (1 - v) + (f(x, y - 256) * (1 - u) + f(x - 256, y - 256) * u) * v;
+        return (((clampTo((n - 0.47) * 3.4, 0, 1) * 255 | 0) << 24) | 0xffffff) >>> 0;
+    });
+    const veil = makeCanvas(256, 256), vk = veil.getContext('2d');
+    vk.drawImage(fog, 0, 0);
+    vk.globalCompositeOperation = 'source-in';
+    vk.fillStyle = lvl.lumiere === 'matin' ? '#02140f' : '#fff3dc';
+    vk.fillRect(0, 0, 256, 256);
+    // Nappe de brume : une bande du voile, fondue en haut et en bas
+    const mist = makeCanvas(256, 120), mm = mist.getContext('2d'), fade = mm.createLinearGradient(0, 0, 0, 120);
+    mm.drawImage(veil, 0, -60);
+    [[0, 0], [0.35, 1], [0.65, 1], [1, 0]].forEach(([p, a]) => fade.addColorStop(p, `rgba(0,0,0,${a})`));
+    mm.globalCompositeOperation = 'destination-in';
+    mm.fillStyle = fade;
+    mm.fillRect(0, 0, 256, 120);
+    return { level: lvl, base, images, glints, iceMask, mini, veil, mist, wheel: lvl.regle === 'canetons' ? wheelFrames() : null };
 }
 
-// Shadow system
-function drawShadow(x, y, width, height, opacity = 0.25) {
-    ctx.save();
-    ctx.fillStyle = `rgba(0, 0, 0, ${opacity})`;
-    ctx.beginPath();
-    ctx.ellipse(x + width / 2, y + height - 2, width * 0.45, height * 0.15, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+function drawTerrain() {
+    const cx = Math.round(camera.x), cy = Math.round(camera.y);
+    ctx.drawImage(scene.base, cx, cy, SCREEN_WIDTH, SCREEN_HEIGHT, cx, cy, SCREEN_WIDTH, SCREEN_HEIGHT);
+    if (level.glace) return;
+    // Reflets en tirets, à cadence volontairement basse pour rester pixel-art
+    const t = ambientTime(), tq = Math.floor(t * 6) / 6, warm = level.dore;
+    for (const [x, y, w, p, k] of scene.glints) {
+        if (x < cx - 20 || x > cx + SCREEN_WIDTH || y < cy || y > cy + SCREEN_HEIGHT) continue;
+        const s = Math.sin(tq * (settings.calme ? 0.4 : 1) * (1 + k) + p);
+        if (s < 0.1) continue;
+        const X = x + ((tq * 7 * (k + 0.3)) % 14) | 0, l = w * s | 0;
+        ctx.fillStyle = warm ? (k > 0.5 ? 'rgba(255,232,170,.85)' : 'rgba(255,190,120,.6)') : (k > 0.6 ? 'rgba(232,251,255,.85)' : 'rgba(150,220,242,.7)');
+        ctx.fillRect(X - (l >> 1), y, l, 1);
+        if (k > 0.7) ctx.fillRect(X - (l >> 2), y + 2, l >> 1, 1);
+    }
 }
 
-function drawBuildingShadow(x, y, width, height) {
-    ctx.save();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
-    ctx.beginPath();
-    ctx.ellipse(x + width / 2, y + height - 4, width * 0.52, height * 0.12, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+// Un arbre devient translucide quand Manon, un animal ou un caneton passe derrière lui
+function hidesSomeone(o, bodies) {
+    if (o.h < 90) return false;
+    for (const a of bodies) {
+        const x = a.x + a.width / 2, y = a.y + a.height;
+        if (Math.abs(x - o.x - o.dx) < o.w * 0.4 && y < o.y - 2 && y > o.y - o.h * 0.92) return true;
+    }
+    return false;
 }
 
-// Footprints behind player & foxes
+function objectImage(o) {
+    const variant = o.lantern !== undefined ? (lanterns[o.lantern] && lanterns[o.lantern].lit ? 1 : 0) : o.variant;
+    return scene.images.get(o.kind + (o.length ? o.length : ''))[variant];
+}
+
+function drawObject(o, t, bodies) {
+    const def = KINDS[o.kind];
+    const img = objectImage(o);
+    const x = Math.round(o.x - o.w / 2), y = Math.round(o.y - o.h + 3);
+    const goal = hidesSomeone(o, bodies) ? (o.building ? 0.62 : 0.42) : 1;
+    o.fade = o.fade === undefined ? goal : o.fade + (goal - o.fade) * 0.18;
+    ctx.globalAlpha = o.fade;
+    if (def.sway && !settings.calme) {
+        const s = Math.round(Math.sin(t * 1.1 + o.x * 0.02 + o.y * 0.013) * 1.4), cut = o.h * def.sway | 0;
+        ctx.drawImage(img, 0, 0, o.w, cut, x + s, y, o.w, cut);
+        ctx.drawImage(img, 0, cut, o.w, o.h - cut, x, y + cut, o.w, o.h - cut);
+    } else ctx.drawImage(img, x, y);
+    ctx.globalAlpha = 1;
+    if (o.kind === 'moulin' && scene.wheel) drawWheel(o, t);
+}
+
+function drawWheel(o, t) {
+    const speed = settings.calme ? 3 : 7, cx = Math.round(o.x + 84), cy = Math.round(o.y - 34);
+    ctx.fillStyle = PAL_AXLE;
+    ctx.fillRect(o.x + 50, cy - 4, 36, 8);
+    ctx.drawImage(scene.wheel[Math.floor(t * speed) % 6], cx - 58, cy - 58);
+    // Écume au pied de la roue
+    const f = Math.floor(t * 8);
+    for (let i = 0; i < 14; i++) {
+        const k = hash2(i * 7 + (f >> 1), i), q = hash2(i, f >> 1);
+        ctx.fillStyle = k > 0.5 ? 'rgba(255,255,255,.9)' : 'rgba(210,240,240,.7)';
+        ctx.fillRect(cx - 34 + (hash2(i, 9) * 68 | 0), cy + 44 + (q * 18 | 0), 2 + (k * 5 | 0), 2);
+    }
+}
+const PAL_AXLE = '#4a2818';

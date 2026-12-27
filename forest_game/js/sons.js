@@ -1,9 +1,40 @@
 // Sons
 
+const dogBarkAudio = new Audio('dog_bark.wav');
+const chickenAudio = new Audio('poule.wav');
+
+// Rien ne joue quand le son est coupé dans les réglages
+function soundReady() {
+    if (!settings.son) return false;
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return true;
+}
+
+// Une petite suite de notes : [fréquence, départ, durée]
+function playNotes(notes, type = 'triangle', volume = 0.07) {
+    if (!soundReady()) return;
+    const now = audioCtx.currentTime;
+    for (const [frequency, start, length] of notes) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(frequency, now + start);
+        gain.gain.setValueAtTime(volume, now + start);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + start + length);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + start);
+        osc.stop(now + start + length);
+    }
+}
+const playLanternSound = () => playNotes([[659, 0, 0.5], [988, 0.09, 0.7], [1319, 0.18, 0.9]], 'sine');
+const playVictorySound = () => playNotes([[523, 0, 0.25], [659, 0.13, 0.25], [784, 0.26, 0.25], [1047, 0.4, 0.8]]);
+const playDuckSound = () => playNotes([[1250, 0, 0.07], [1500, 0.09, 0.08]], 'square', 0.025);
+
 // Sound effects
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 function playCaptureSound() {
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (!soundReady()) return;
     const oscillator = audioCtx.createOscillator();
     const gainNode = audioCtx.createGain();
     oscillator.type = 'sine';
@@ -18,7 +49,7 @@ function playCaptureSound() {
 }
 
 function playFoxSound() {
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (!soundReady()) return;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
     osc.type = 'sawtooth';
@@ -31,7 +62,7 @@ function playFoxSound() {
 }
 
 function playGoldenSound() {
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (!soundReady()) return;
     for (let i = 0; i < 3; i++) {
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
@@ -45,14 +76,14 @@ function playGoldenSound() {
 }
 
 function playBarkSound() {
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (!soundReady()) return;
     const sound = dogBarkAudio.cloneNode();
     sound.volume = 0.3;
-    sound.play().catch(e => console.error("Error playing bark sound:", e));
+    sound.play().catch(() => { /* lecture refusée par le navigateur : sans gravité */ });
 }
 
 function playWhistleSound() {
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (!soundReady()) return;
     const now = audioCtx.currentTime;
     [0, 0.14].forEach((offset, i) => {
         const osc = audioCtx.createOscillator();
@@ -70,14 +101,14 @@ function playWhistleSound() {
 }
 
 function playChickenSound() {
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (!soundReady()) return;
     const sound = chickenAudio.cloneNode();
     sound.volume = 0.35;
-    sound.play().catch(e => console.error("Error playing chicken sound:", e));
+    sound.play().catch(() => { /* lecture refusée par le navigateur : sans gravité */ });
 }
 
 function playCountdownSound(isGo = false) {
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (!soundReady()) return;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
     osc.type = 'sine';
